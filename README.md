@@ -1,14 +1,14 @@
-# Rzut Kością 3D — Wersja 1 (MVP K6)
+# Rzut Kością 3D — Wersja 2 (Zestaw RPG)
 
-Pierwsza wersja MVP oparta o **Three.js**, **cannon-es** i **Web Audio API**.
+Rozbudowa MVP o pełny zestaw 7 kości RPG (`K4, K6, K8, K10, K12, K20, K%`).
 
 ## Funkcje
-- Stół z proceduralną teksturą szmaragdowego filcu i drewnianą ramą
-- Kości K6 (1–3 sztuki) z wklęsłymi oczkami (`bumpMap`)
-- Fizyka ciał sztywnych (`cannon-es`), grawitacja `-28`, odbicia od ścian
-- Rzut przyciskiem, klawiszem `Spacja` lub gestem przeciągnięcia (swipe)
-- Odczyt wyniku przez kwaterniony i iloczyn skalarny wektorów normalnych
-- Syntezowany dźwięk stuknięcia i historia ostatnich 8 rzutów
+- Fizyka `cannon-es` z bryłami `Box` dla K6 i `ConvexPolyhedron` dla pozostałych kości
+- Budowanie puli do 12 kości (LPM dodaje, PPM odejmuje)
+- Szybkie presety `1×K20`, `2×K6`, `K100` i `Zestaw RPG`
+- Podkreślenia pod `6` i `9`, wykrywanie `KRYTYK!` (Nat 20) i `PECH!` (Nat 1)
+- K100 z pary `K%` i `K10` oznaczonej od `1` do `10`
+- Rzut przyciskiem, spacją lub przeciągnięciem i historia ostatnich 8 rzutów
 
 ## Uruchomienie lokalne
 
