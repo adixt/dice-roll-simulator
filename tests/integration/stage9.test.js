@@ -78,13 +78,14 @@ test('Rapier bodies penetrate the sand according to their mass', t => {
   const { K6 } = createAllTemplates();
   const heavy = arena.addDie(K6.hull, 'metal');
   const light = arena.addDie(K6.hull, 'acrylic');
-  heavy.setTranslation({ x: -2, y: 1.5, z: 0 }, true);
-  light.setTranslation({ x: 2, y: 1.5, z: 0 }, true);
+  heavy.setTranslation({ x: -2, y: 1.5, z: 0.12 }, true);
+  light.setTranslation({ x: 2, y: 1.5, z: 0.12 }, true);
   for (let i = 0; i < 45; i++) {
     arena.advance(STEP);
     if (i % 3 === 0) sandGrid.step(0.05, false);
   }
   assert.ok(light.translation().y - heavy.translation().y > 0.08);
-  assert.ok(sandGrid.depthAt(-2, 0) < sandGrid.depthAt(2, 0));
+  const heavyPosition = heavy.translation(), lightPosition = light.translation();
+  assert.ok(sandGrid.depthAt(heavyPosition.x, heavyPosition.z) < sandGrid.depthAt(lightPosition.x, lightPosition.z));
   assert.ok(Math.abs(sandGrid.volumeFraction - 1) < 1e-8);
 });

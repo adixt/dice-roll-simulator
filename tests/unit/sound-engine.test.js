@@ -158,3 +158,25 @@ test('playImpact branches on sand, rain, metal, rubber, and standard skin pitch'
   engine.playImpact({ strength: 6, matKey: 'metal', skinKey: 'oak' });
   assert.equal(mock.oscillators.length, 4);
 });
+
+test('sand crunch varies with rain and both new sounds respect mute', () => {
+  const mock = createMockAudioContext();
+  const sound = createSoundEngine({
+    createAudioContext: () => mock.ctx, isUserActivated: () => true, random: () => 0.5,
+  });
+  assert.equal(sound.ensureStarted(), true);
+  sound.playSandCrunch(4, false);
+  assert.equal(mock.filters.at(-1).frequency.value, 3250);
+  sound.playSandCrunch(4, true);
+  assert.equal(mock.filters.at(-1).frequency.value, 1700);
+  sound.playSlabCrack();
+  assert.equal(mock.oscillators.at(-1).type, 'triangle');
+  assert.equal(mock.oscillators.at(-1).frequency.ramps.at(-1).val, 38);
+
+  sound.setMuted(true);
+  const filters = mock.filters.length, oscillators = mock.oscillators.length;
+  sound.playSandCrunch(4, false);
+  sound.playSlabCrack();
+  assert.equal(mock.filters.length, filters);
+  assert.equal(mock.oscillators.length, oscillators);
+});

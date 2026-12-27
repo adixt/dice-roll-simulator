@@ -236,6 +236,7 @@ test('the sand demo uses both materials and a burned ring drains sand into the a
   await expect(page.locator('#togSand')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#telMass')).toHaveText('1.20–4.30');
   await expect(volume).toHaveText('100%');
+  await expect(page.locator('#historyList .h-sub').first()).toHaveText(/^K12:\d+, K20:\d+$/);
 
   await page.getByRole('button', { name: 'Wyczyść', exact: true }).click();
   await page.getByRole('button', { name: 'Filc', exact: true }).click();
