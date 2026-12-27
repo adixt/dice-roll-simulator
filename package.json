@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "cannon-es": "0.20.0",
-    "three": "0.160.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "vite": "8.4.6"
