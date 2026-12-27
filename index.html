@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Rzut Kością 3D — v3 Poprawiona K12 i K100</title>
+<title>Rzut Kością 3D — v4 Demo z Modyfikatorem</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1612; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #f4f7f5; }
@@ -36,14 +36,18 @@
 <body>
 <div class="hud-top">
   <div class="pool-bar" id="poolBar"></div>
-
+  <div class="mod-box">
+    <button class="btn-mini" id="modMinus" aria-label="Zmniejsz modyfikator">−</button>
+    <span id="modLabel">Mod: +0</span>
+    <button class="btn-mini" id="modPlus" aria-label="Zwiększ modyfikator">+</button>
+  </div>
   <div class="result-pill" id="result">Wynik: —</div>
   <button class="btn-mini" id="btnClear">Wyczyść</button>
-
+  <button class="btn-mini" id="btnHistToggle" aria-controls="historyBox" aria-expanded="false">📜 Historia</button>
   <button class="btn-mini" id="btnMute">🔊</button>
 </div>
-<div class="history" id="historyBox">
-  <h4>Historia (ostatnie 8)</h4>
+<div class="history collapsed" id="historyBox" inert>
+  <h4>Historia (ostatnie 10)</h4>
   <ul id="historyList"></ul>
 </div>
 <div class="hud-bottom">
@@ -307,7 +311,7 @@ function buildPolyDie(verts, faces, labels, palette, opts = {}) {
         const v3 = verts[ordered[k]];
         positions.push(v3.x, v3.y, v3.z);
         if (opts.k4Corners) {
-          const triUV = [[0.5, 0.87], [0.15, 0.26], [0.85, 0.26]][k];
+          const triUV = [[0.5, 0.87], [0.85, 0.26], [0.15, 0.26]][k];
           uvs.push(triUV[0], triUV[1]);
         } else {
           const [lu, lv] = localPts[k];
@@ -475,11 +479,14 @@ addPlane([ TABLE_W/2, 0, 0], [0, -Math.PI/2, 0]);
 addPlane([0, 10, 0], [Math.PI/2, 0, 0]);
 
 // --- Pool & Rolling ---
-let pool = { K12: 1 };
+let pool = { K20: 1, K12: 1 };
 let modifier = 0;
+let rollModifier = 0;
 let activeDice = [];
 let rolling = false, settleTimer = 0;
 const history = [];
+
+function formatModifier(value) { return value >= 0 ? `+${value}` : String(value); }
 
 function poolTotal() { return Object.values(pool).reduce((a, b) => a + b, 0); }
 function renderPoolUI() {
@@ -501,6 +508,10 @@ function renderPoolUI() {
 }
 
 function rebuildDice() {
+  if (rolling) {
+    rolling = false;
+    document.getElementById('result').textContent = 'Wynik: —';
+  }
   for (const d of activeDice) { scene.remove(d.mesh); world.removeBody(d.body); }
   activeDice = [];
   DICE_TYPES.forEach(type => {
@@ -530,6 +541,7 @@ function rebuildDice() {
 function rollPool(dirX = 0, dirZ = 0) {
   if (activeDice.length === 0) return;
   ensureAudio();
+  rollModifier = modifier;
   rolling = true; settleTimer = 0;
   const resEl = document.getElementById('result');
   resEl.className = 'result-pill';
@@ -565,30 +577,31 @@ function readDie(d) {
 function finalizeRoll() {
   const results = activeDice.map(d => ({ type: d.type, ...readDie(d) }));
   const resEl = document.getElementById('result');
+  const modText = rollModifier === 0 ? '' : formatModifier(rollModifier);
   let display = '', total = 0, cls = 'result-pill';
 
   // Special K100 check (exactly 1 K% + 1 K10)
   if (results.length === 2 && results.some(r => r.type === 'K%') && results.some(r => r.type === 'K10')) {
-    const pct = results.find(r => r.type === 'K%').num;
+    const { num: pct, label: tens } = results.find(r => r.type === 'K%');
     const unit = results.find(r => r.type === 'K10').num;
     let k100 = pct + unit;
     if (K10_ZERO_BASED && pct === 0 && unit === 0) k100 = 100;
-    total = k100 + modifier;
-    display = `K100: ${total} (${pct < 10 ? '00' : pct}+${unit})`;
+    total = k100 + rollModifier;
+    const adjustment = modText ? ` → ${k100}${modText}` : '';
+    display = `K100: ${total} (${tens}+${unit}${adjustment})`;
   } else {
     const sum = results.reduce((a, r) => a + r.num, 0);
-    total = sum + modifier;
-    const modTxt = modifier !== 0 ? ` ${modifier > 0 ? '+' : ''}${modifier}` : '';
-    display = `Suma: ${total}${modTxt}`;
+    total = sum + rollModifier;
+    display = `Suma: ${total}${modText ? ` (${sum}${modText})` : ''}`;
     if (results.some(r => r.type === 'K20' && r.num === 20)) { display += ' ★ KRYTYK!'; cls += ' crit'; }
     else if (results.some(r => r.type === 'K20' && r.num === 1)) { display += ' 💀 PECH!'; cls += ' fumble'; }
   }
   resEl.className = cls;
   resEl.textContent = display;
 
-  const notation = DICE_TYPES.filter(t => pool[t] > 0).map(t => `${pool[t]}${t}`).join('+') + (modifier ? `${modifier > 0 ? '+' : ''}${modifier}` : '');
+  const notation = DICE_TYPES.filter(t => pool[t] > 0).map(t => `${pool[t]}${t}`).join('+') + modText;
   history.unshift({ notation, total, detail: results.map(r => `${r.type}:${r.label}`).join(', ') });
-  if (history.length > 8) history.pop();
+  if (history.length > 10) history.pop();
   document.getElementById('historyList').innerHTML = history.map(h =>
     `<li><div class="h-top"><span>${h.notation}</span><span>= ${h.total}</span></div><div class="h-sub">${h.detail}</div></li>`
   ).join('');
@@ -598,14 +611,21 @@ function finalizeRoll() {
 document.getElementById('btnRoll').addEventListener('click', () => rollPool());
 document.getElementById('btnClear').addEventListener('click', () => { pool = {}; renderPoolUI(); rebuildDice(); document.getElementById('result').textContent = 'Pusta pula'; });
 document.getElementById('btnMute').addEventListener('click', (e) => { muted = !muted; e.target.textContent = muted ? '🔇' : '🔊'; });
-if (document.getElementById('btnHistToggle')) {
-  document.getElementById('btnHistToggle').addEventListener('click', () => document.getElementById('historyBox').classList.toggle('collapsed'));
+const historyToggle = document.getElementById('btnHistToggle');
+const historyBox = document.getElementById('historyBox');
+historyToggle.addEventListener('click', () => {
+  const collapsed = historyBox.classList.toggle('collapsed');
+  historyBox.inert = collapsed;
+  historyToggle.setAttribute('aria-expanded', String(!collapsed));
+});
+
+const modifierLabel = document.getElementById('modLabel');
+function changeModifier(amount) {
+  modifier += amount;
+  modifierLabel.textContent = `Mod: ${formatModifier(modifier)}`;
 }
-if (document.getElementById('modPlus')) {
-  const upd = () => document.getElementById('modLabel').textContent = `Mod: ${modifier >= 0 ? '+' : ''}${modifier}`;
-  document.getElementById('modPlus').addEventListener('click', () => { modifier++; upd(); });
-  document.getElementById('modMinus').addEventListener('click', () => { modifier--; upd(); });
-}
+document.getElementById('modPlus').addEventListener('click', () => changeModifier(1));
+document.getElementById('modMinus').addEventListener('click', () => changeModifier(-1));
 document.querySelectorAll('[data-preset]').forEach(btn => {
   btn.addEventListener('click', () => {
     const p = btn.dataset.preset;

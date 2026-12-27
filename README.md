@@ -1,15 +1,22 @@
-# Rzut Kością 3D — Wersja 3 (K12 i K100)
+# Rzut Kością 3D — Wersja 4 (modyfikator i historia)
 
-Symulator z pełnym zestawem 7 kości RPG (`K4, K6, K8, K10, K12, K20, K%`). Domyślnie startuje z jedną kością K12.
+Symulator z pełnym zestawem 7 kości RPG (`K4, K6, K8, K10, K12, K20, K%`).
+
+## Zmiany względem v3
+
+- Start z pulą `1×K20 + 1×K12`
+- Modyfikator `+` lub `−` ustawiany przed rzutem i uwzględniany w wyniku oraz w historii, również dla K100
+- Zwijany panel z historią ostatnich 10 rzutów
+- Poprawione rozmieszczenie oznaczeń przy wierzchołkach K4
 
 ## Funkcje
-- Fizyka `cannon-es` z bryłami `Box` dla K6 i `ConvexPolyhedron` dla pozostałych kości
-- Budowanie puli do 12 kości (LPM dodaje, PPM odejmuje)
+
+- Pula do 12 kości. Lewy przycisk myszy dodaje kość, prawy ją odejmuje
 - Szybkie presety `1×K20`, `1×K12`, `2×K6`, `K100` i `Zestaw RPG`
-- Podkreślenia pod `6` i `9`, wykrywanie `KRYTYK!` (Nat 20) i `PECH!` (Nat 1)
+- Rzut przyciskiem, spacją lub przeciągnięciem
+- Fizyka `cannon-es` z zamkniętą areną oraz oznaczenia krytyka dla naturalnej `20` i pecha dla naturalnej `1` na K20
 - K12 z 12 płaskimi pięciokątnymi ściankami. Wartości na przeciwległych ściankach sumują się do 13
 - K100 z pary `K%` i `K10` oznaczonej od `0` do `9`, z regułą `00 + 0 = 100`
-- Rzut przyciskiem, spacją lub przeciągnięciem i historia ostatnich 8 rzutów
 
 ## Uruchomienie lokalne
 
