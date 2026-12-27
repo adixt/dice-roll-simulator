@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Rzut Kością 3D — v6 Żywioły (Piasek, Deszcz, Ogień, Wiatr)</title>
+<title>Rzut Kością 3D — v7 Symulacja Ognia FireGrid 64x64</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body { width: 100%; height: 100%; overflow: hidden; background: #090d10; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #f4f7f5; }
@@ -12,10 +12,9 @@
   .elem-bar { display: flex; gap: 5px; flex-wrap: wrap; }
   .btn-pill { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; padding: 6px 11px; border-radius: 999px; cursor: pointer; font-size: 0.8rem; font-weight: 700; }
   .btn-pill.active { background: #ea580c; border-color: #fdba74; color: #fff; }
-  .btn-pill[data-elem="rain"].active { background: #0284c7; border-color: #7dd3fc; }
-  .btn-pill[data-elem="sand"].active { background: #ca8a04; border-color: #fde047; }
-  .btn-pill[data-elem="wind"].active { background: #0d9488; border-color: #5eead4; }
-  .btn-pill[data-elem="none"].active { background: #334155; border-color: #94a3b8; }
+  .btn-pill.cool.active { background: #0284c7; border-color: #7dd3fc; }
+  .btn-pill.wind.active { background: #0d9488; border-color: #5eead4; }
+  .btn-pill.sand.active { background: #ca8a04; border-color: #fde047; }
   .pool-bar { display: flex; gap: 4px; flex-wrap: wrap; }
   .die-btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; padding: 5px 9px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; gap: 4px; }
   .die-btn .badge { background: #22c55e; color: #052e16; font-size: 0.7rem; padding: 1px 5px; border-radius: 999px; font-weight: 800; }
@@ -36,6 +35,7 @@
   .panel h4 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 4px; }
   .grid-btns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
   .telemetry { background: rgba(255,255,255,0.05); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+  .stat-line { display: flex; justify-content: space-between; gap: 8px; color: #cbd5e1; }
   .telemetry span { display: block; font-size: 0.68rem; color: #94a3b8; }
   .telemetry strong { font-size: 0.88rem; color: #38bdf8; }
   .hud-bottom { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 7px; z-index: 10; width: max-content; max-width: 96vw; }
@@ -53,12 +53,13 @@
 </head>
 <body>
 <div class="hud-top">
-  <div class="elem-bar" id="elemBar" role="group" aria-label="Żywioł">
-    <button class="btn-pill active" data-elem="none" aria-pressed="true">Brak</button>
-    <button class="btn-pill" data-elem="sand" aria-pressed="false">🏜️ Piasek</button>
-    <button class="btn-pill" data-elem="rain" aria-pressed="false">🌧️ Deszcz</button>
-    <button class="btn-pill" data-elem="fire" aria-pressed="false">🔥 Ogień</button>
-    <button class="btn-pill" data-elem="wind" aria-pressed="false">💨 Wiatr</button>
+  <div class="elem-bar" role="group" aria-label="Ogień i żywioły">
+    <button class="btn-pill active" id="btnTorch" aria-pressed="true">🔥 Pochodnia</button>
+    <button class="btn-pill" id="btnFlamingRoll" aria-pressed="false">☄️ Płonący rzut</button>
+    <button class="btn-pill" id="btnResetTable">🧹 Odnów stół</button>
+    <button class="btn-pill wind" id="togWind" aria-pressed="false">💨 Wiatr</button>
+    <button class="btn-pill cool" id="togRain" aria-pressed="false">🌧️ Deszcz</button>
+    <button class="btn-pill sand" id="togSand" aria-pressed="false">🏜️ Piasek</button>
   </div>
   <div class="pool-bar" id="poolBar"></div>
   <div class="mod-box">
@@ -81,8 +82,8 @@
     <div>
       <h4>Skórka Stołu</h4>
       <div class="grid-btns" id="skinBtns">
-        <button class="btn-mini active" data-skin="felt">Filc</button>
-        <button class="btn-mini" data-skin="oak">Dąb</button>
+        <button class="btn-mini" data-skin="felt">Filc</button>
+        <button class="btn-mini active" data-skin="oak">Dąb</button>
         <button class="btn-mini" data-skin="stone">Kamień</button>
         <button class="btn-mini" data-skin="ice">Lód</button>
       </div>
@@ -99,6 +100,9 @@
       </div>
     </div>
     <div>
+      <h4>Ogień</h4>
+      <div class="stat-line"><span>Płonący obszar</span><strong id="stBurn">0%</strong></div>
+      <div class="stat-line"><span>Zwęglenie / Topn.</span><strong id="stChar">0%</strong></div>
       <h4>Telemetria Fizyki</h4>
       <div class="telemetry">
         <div><span>Masa</span><strong id="telMass">—</strong></div>
@@ -121,7 +125,7 @@
       <button class="btn-roll" id="btnRoll">🎲 RZUĆ (Spacja)</button>
       <button class="btn-shake" id="btnShake">📳 Wstrząśnij (W)</button>
     </div>
-    <div class="hint">Kliknij dowolną kość, aby ją pstryknąć • LPM/PPM na pasku zmienia pulę • Przeciągnij po stole, aby rzucić</div>
+    <div class="hint">Pochodnia lub Shift + przeciągnięcie podpala blat • Wyłącz Pochodnię, aby rzucać gestem i pstrykać kości</div>
   </div>
 </div>
 
@@ -413,7 +417,15 @@ function createAllTemplates() {
 }
 
 
-let audioCtx = null, muted = false, ambientGain, ambientFilter;
+const FIRE_PROFILES = {
+  felt:  { ignition: 0.24, burnRate: 0.34, fuelInit: 0.72, spread: 0.36, heatGen: 1.55, cool: 0.22, meltable: false },
+  oak:   { ignition: 0.36, burnRate: 0.14, fuelInit: 1.00, spread: 0.25, heatGen: 1.40, cool: 0.18, meltable: false },
+  stone: { ignition: 0.55, burnRate: 0.45, fuelInit: 0.00, spread: 0.08, heatGen: 0.30, cool: 0.40, meltable: false },
+  ice:   { ignition: 0.22, burnRate: 0.28, fuelInit: 0.00, spread: 0.16, heatGen: 0.00, cool: 0.45, meltable: true  },
+};
+
+let audioCtx = null, muted = false;
+const ambientLayers = {};
 function ensureAudio() {
   if (!audioCtx) {
     const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -425,10 +437,18 @@ function ensureAudio() {
     const noise = audioCtx.createBufferSource();
     noise.buffer = buffer;
     noise.loop = true;
-    ambientFilter = audioCtx.createBiquadFilter();
-    ambientGain = audioCtx.createGain();
-    ambientGain.gain.value = 0;
-    noise.connect(ambientFilter).connect(ambientGain).connect(audioCtx.destination);
+    for (const [effect, type, frequency, quality] of [
+      ['fire', 'lowpass', 175, 1], ['rain', 'bandpass', 1600, 0.6], ['wind', 'bandpass', 560, 3.2],
+    ]) {
+      const filter = audioCtx.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = frequency;
+      filter.Q.value = quality;
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0;
+      noise.connect(filter).connect(gain).connect(audioCtx.destination);
+      ambientLayers[effect] = { filter, gain, volume: 0 };
+    }
     noise.start();
   }
   if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
@@ -437,49 +457,48 @@ function ensureAudio() {
 function updateAmbientAudio(windStrength = 0.5) {
   if (!audioCtx) return;
   const now = audioCtx.currentTime;
-  let volume = 0;
-  if (!muted && currentElem === 'rain') {
-    ambientFilter.type = 'bandpass';
-    ambientFilter.frequency.setTargetAtTime(1600, now, 0.1);
-    ambientFilter.Q.value = 0.6;
-    volume = 0.08;
-  } else if (!muted && currentElem === 'fire') {
-    ambientFilter.type = 'lowpass';
-    ambientFilter.frequency.setTargetAtTime(160, now, 0.1);
-    ambientFilter.Q.value = 1;
-    volume = 0.14;
-  } else if (!muted && currentElem === 'wind') {
-    ambientFilter.type = 'bandpass';
-    ambientFilter.frequency.setTargetAtTime(320 + windStrength * 480, now, 0.12);
-    ambientFilter.Q.value = 3.2;
-    volume = 0.04 + windStrength * 0.08;
+  const volumes = {
+    fire: Math.min(0.24, fireCoverage * 1.4),
+    rain: rainOn ? 0.08 : 0,
+    wind: windOn ? 0.04 + windStrength * 0.08 : 0,
+  };
+  if (windOn && !muted) ambientLayers.wind.filter.frequency.setTargetAtTime(320 + windStrength * 480, now, 0.12);
+  for (const [effect, layer] of Object.entries(ambientLayers)) {
+    const volume = muted ? 0 : volumes[effect];
+    if (volume === layer.volume) continue;
+    layer.gain.gain.setTargetAtTime(volume, now, 0.15);
+    layer.volume = volume;
   }
-  ambientGain.gain.setTargetAtTime(volume, now, 0.15);
+}
+
+function playNoiseBurst(duration, type, frequency, volume) {
+  if (muted || !audioCtx || audioCtx.state !== 'running') return;
+  const buffer = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * duration), audioCtx.sampleRate);
+  const samples = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * Math.exp(-i / (samples.length * 0.35));
+  const impact = audioCtx.createBufferSource();
+  impact.buffer = buffer;
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = type;
+  filter.frequency.value = frequency;
+  const gain = audioCtx.createGain();
+  gain.gain.value = volume;
+  impact.connect(filter).connect(gain).connect(audioCtx.destination);
+  impact.start();
 }
 
 function playMaterialSound(strength, matKey, skinKey) {
   if (muted || !audioCtx || audioCtx.state !== 'running') return;
   const v = Math.min(1, Math.max(0.05, strength / 12));
   const now = audioCtx.currentTime;
-  if (currentElem === 'sand') {
-    const buffer = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * 0.08), audioCtx.sampleRate);
-    const samples = buffer.getChannelData(0);
-    for (let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * Math.exp(-i / (samples.length * 0.35));
-    const impact = audioCtx.createBufferSource();
-    impact.buffer = buffer;
-    const filter = audioCtx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 650;
-    const gain = audioCtx.createGain();
-    gain.gain.value = v * 0.35;
-    impact.connect(filter).connect(gain).connect(audioCtx.destination);
-    impact.start(now);
+  if (sandOn) {
+    playNoiseBurst(0.08, 'lowpass', 650, v * 0.35);
     return;
   }
   const osc = audioCtx.createOscillator();
   const g = audioCtx.createGain();
   const basePitch = TABLE_SKINS_CFG[skinKey].pitch;
-  if (currentElem === 'rain') {
+  if (rainOn) {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(720 + Math.random() * 120 + v * 100, now);
     osc.frequency.exponentialRampToValueAtTime(252, now + 0.07);
@@ -542,19 +561,164 @@ dirLight.shadow.camera.top = sd; dirLight.shadow.camera.bottom = -sd;
 dirLight.shadow.bias = -0.0005;
 scene.add(dirLight);
 
-const fireLight = new THREE.PointLight(0xff6b1a, 0, 18, 1.4);
-fireLight.position.set(0, 2.5, 0);
-scene.add(fireLight);
+const clusterLightL = new THREE.PointLight(0xff6b1a, 0, 16, 1.5);
+const clusterLightR = new THREE.PointLight(0xff8c2b, 0, 16, 1.5);
+scene.add(clusterLightL, clusterLightR);
 
 const TABLE_W = 13, TABLE_D = 8.8;
-const tableTextures = {
-  felt: makeTableTexture('felt'), oak: makeTableTexture('oak'),
-  stone: makeTableTexture('stone'), ice: makeTableTexture('ice')
+const GRID = 64;
+
+class FireGrid {
+  constructor(size) {
+    this.N = size;
+    const len = size * size;
+    this.temp = new Float32Array(len);
+    this.tempNext = new Float32Array(len);
+    this.fuel = new Float32Array(len);
+    this.char = new Float32Array(len);
+    this.flame = new Float32Array(len);
+    this.rgba = new Uint8Array(len * 4);
+    this.tex = new THREE.DataTexture(this.rgba, size, size, THREE.RGBAFormat);
+    this.tex.magFilter = THREE.LinearFilter;
+    this.tex.minFilter = THREE.LinearFilter;
+    this.reset('oak');
+  }
+  reset(skin) {
+    const p = FIRE_PROFILES[skin];
+    this.temp.fill(0); this.tempNext.fill(0); this.char.fill(0); this.flame.fill(0);
+    for (let i = 0; i < this.N * this.N; i++) this.fuel[i] = p.fuelInit * (0.85 + Math.random()*0.15);
+    this.upload();
+  }
+  worldToCell(x, z) {
+    const u = (x / TABLE_W) + 0.5, v = (z / TABLE_D) + 0.5;
+    return [Math.floor(u * this.N), Math.floor(v * this.N)];
+  }
+  cellToWorld(cx, cz) {
+    return [((cx + 0.5) / this.N - 0.5) * TABLE_W, ((cz + 0.5) / this.N - 0.5) * TABLE_D];
+  }
+  igniteWorld(x, z, radius = 0.8, strength = 1.0, addFuel = 0.0, innerRadius = 0) {
+    const [cx0, cz0] = this.worldToCell(x, z);
+    const cellWidth = TABLE_W / this.N;
+    const cellDepth = TABLE_D / this.N;
+    const columns = Math.ceil(radius / cellWidth);
+    const rows = Math.ceil(radius / cellDepth);
+    for (let dz = -rows; dz <= rows; dz++) {
+      for (let dx = -columns; dx <= columns; dx++) {
+        const cx = cx0 + dx, cz = cz0 + dz;
+        if (cx < 1 || cx >= this.N-1 || cz < 1 || cz >= this.N-1) continue;
+        const distance = Math.hypot((cx + 0.5) * cellWidth - TABLE_W / 2 - x, (cz + 0.5) * cellDepth - TABLE_D / 2 - z);
+        if (distance >= innerRadius && distance <= radius) {
+          const idx = cz * this.N + cx;
+          const falloff = innerRadius > 0 ? 2 * (distance - innerRadius) / (radius - innerRadius) - 1 : distance / radius;
+          const weight = 1 - falloff * falloff;
+          this.temp[idx] = Math.min(1, Math.max(this.temp[idx], weight * strength));
+          if (addFuel > 0) this.fuel[idx] = Math.min(1, this.fuel[idx] + addFuel * weight);
+        }
+      }
+    }
+  }
+  sampleWorld(x, z) {
+    const [cx, cz] = this.worldToCell(x, z);
+    if (cx < 0 || cx >= this.N || cz < 0 || cz >= this.N) return { temp: 0, flame: 0, char: 0 };
+    const idx = cz * this.N + cx;
+    return { temp: this.temp[idx], flame: this.flame[idx], char: this.char[idx] };
+  }
+  step(dt, skin, windX, rainOn, sandOn) {
+    const p = FIRE_PROFILES[skin];
+    const N = this.N;
+    let burnCount = 0, charSum = 0;
+    const coolMult = (rainOn ? 4.8 : 1.0) * (sandOn ? 1.7 : 1.0);
+    for (let z = 1; z < N - 1; z++) {
+      for (let x = 1; x < N - 1; x++) {
+        const i = z * N + x;
+        const wL = 0.25 + Math.max(0, windX) * 0.22;
+        const wR = 0.25 + Math.max(0, -windX) * 0.22;
+        const avg = (this.temp[i-1]*wL + this.temp[i+1]*wR + this.temp[i-N]*0.25 + this.temp[i+N]*0.25) / (wL + wR + 0.5);
+        let T = this.temp[i] + (avg - this.temp[i]) * Math.min(0.85, p.spread * dt * 16);
+        let F = this.fuel[i];
+        if (p.meltable) {
+          if (T > p.ignition) this.char[i] = Math.min(1, this.char[i] + T * p.burnRate * dt * 1.4);
+          this.flame[i] = Math.max(0, this.flame[i] - dt * 2.5);
+          T = Math.max(0, T - p.cool * coolMult * dt);
+        } else {
+          if (T > p.ignition && F > 0.005) {
+            const burn = Math.min(F, p.burnRate * (0.65 + Math.random()*0.7) * dt * (rainOn ? 0.2 : 1.0));
+            F -= burn;
+            this.fuel[i] = F;
+            if (p.fuelInit > 0) this.char[i] = Math.min(1, this.char[i] + burn * 1.15);
+            T = Math.min(1, T + burn * p.heatGen * 2.4);
+            this.flame[i] = Math.min(1, this.flame[i] * 0.72 + Math.min(1, T * 1.1) * 0.28);
+            burnCount++;
+          } else {
+            this.flame[i] = Math.max(0, this.flame[i] - dt * (rainOn ? 3.5 : 1.5));
+          }
+          T = Math.max(0, T - p.cool * coolMult * dt);
+        }
+        this.tempNext[i] = T;
+        charSum += this.char[i];
+      }
+    }
+    this.temp.set(this.tempNext);
+    this.upload();
+    return { burnPct: burnCount / (N * N), charPct: charSum / (N * N) };
+  }
+  upload() {
+    const len = this.N * this.N;
+    for (let i = 0; i < len; i++) {
+      this.rgba[i*4]   = Math.min(255, this.temp[i] * 255);
+      this.rgba[i*4+1] = Math.min(255, this.fuel[i] * 255);
+      this.rgba[i*4+2] = Math.min(255, this.char[i] * 255);
+      this.rgba[i*4+3] = Math.min(255, this.flame[i] * 255);
+    }
+    this.tex.needsUpdate = true;
+  }
+}
+const fireGrid = new FireGrid(GRID);
+
+const tableTextures = { felt: makeTableTexture('felt'), oak: makeTableTexture('oak'), stone: makeTableTexture('stone'), ice: makeTableTexture('ice') };
+const tableUniforms = { uFireMap: { value: fireGrid.tex }, uIsIce: { value: 0.0 }, uTime: { value: 0.0 } };
+const tableMaterial = new THREE.MeshPhysicalMaterial({ map: tableTextures.oak, roughness: 0.52, metalness: 0.05, clearcoat: 0.25 });
+tableMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.uFireMap = tableUniforms.uFireMap;
+  shader.uniforms.uIsIce = tableUniforms.uIsIce;
+  shader.uniforms.uTime = tableUniforms.uTime;
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
+    varying vec2 vFireUv;`).replace('#include <uv_vertex>', `#include <uv_vertex>
+    vFireUv = vec2(uv.x, 1.0 - uv.y);`);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+    uniform sampler2D uFireMap; uniform float uIsIce; uniform float uTime;
+    varying vec2 vFireUv;
+    float fgHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float fgNoise(vec2 p){
+      vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+      return mix(mix(fgHash(i),fgHash(i+vec2(1,0)),f.x), mix(fgHash(i+vec2(0,1)),fgHash(i+vec2(1,1)),f.x), f.y);
+    }`).replace('#include <color_fragment>', `#include <color_fragment>
+    vec2 nOff = (vec2(fgNoise(vFireUv*22.0), fgNoise(vFireUv*22.0+7.3)) - 0.5) * 0.024;
+    vec4 fd = texture2D(uFireMap, clamp(vFireUv + nOff, 0.0, 1.0));
+    if (uIsIce > 0.5) {
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.22, 0.34), fd.b * 0.78);
+    } else {
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.03, 0.03), smoothstep(0.05, 0.8, fd.b));
+    }`).replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+    vec4 fdR = texture2D(uFireMap, clamp(vFireUv, 0.0, 1.0));
+    if (uIsIce > 0.5) { roughnessFactor = mix(roughnessFactor, 0.04, fdR.b); }
+    else { roughnessFactor = mix(roughnessFactor, 0.96, fdR.b); }`).replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+    vec2 nOffE = (vec2(fgNoise(vFireUv*28.0 + uTime*0.4), fgNoise(vFireUv*28.0 + 4.1)) - 0.5) * 0.02;
+    vec4 fdE = texture2D(uFireMap, clamp(vFireUv + nOffE, 0.0, 1.0));
+    if (uIsIce < 0.5) {
+      float glow = smoothstep(0.22, 0.92, fdE.r) * (0.4 + 0.6 * fdE.g + fdE.a * 0.6);
+      vec3 emberCol = mix(vec3(0.85, 0.12, 0.02), vec3(1.0, 0.65, 0.12), smoothstep(0.35, 0.78, fdE.r));
+      emberCol = mix(emberCol, vec3(1.0, 0.96, 0.8), smoothstep(0.78, 0.98, fdE.r));
+      totalEmissiveRadiance += emberCol * glow * 2.6;
+    }`);
 };
-const tableMaterial = new THREE.MeshPhysicalMaterial({ map: tableTextures.felt, roughness: 0.94, metalness: 0.02 });
-const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(TABLE_W, 0.4, TABLE_D), tableMaterial);
-tableMesh.position.y = -0.2; tableMesh.receiveShadow = true;
-scene.add(tableMesh);
+
+const tableTop = new THREE.Mesh(new THREE.PlaneGeometry(TABLE_W, TABLE_D), tableMaterial);
+tableTop.rotation.x = -Math.PI / 2; tableTop.receiveShadow = true;
+scene.add(tableTop);
+
+const tableBase = new THREE.Mesh(new THREE.BoxGeometry(TABLE_W, 0.4, TABLE_D), new THREE.MeshStandardMaterial({ color: 0x26160c, roughness: 0.7 }));
+tableBase.position.y = -0.21; scene.add(tableBase);
 
 // Sand visual overlay
 const sandOverlay = new THREE.Mesh(
@@ -576,6 +740,82 @@ const railH = 0.82, railT = 0.48;
   m.position.set(x,y,z); m.castShadow = true; m.receiveShadow = true;
   scene.add(m);
 });
+
+const FLAME_MAX = 260;
+function createCrossCardGeometry() {
+  const g1 = new THREE.PlaneGeometry(0.68, 1.35, 1, 6);
+  g1.translate(0, 0.675, 0);
+  const g2 = g1.clone(); g2.rotateY(Math.PI / 2);
+  const pos = new Float32Array(g1.attributes.position.array.length * 2);
+  pos.set(g1.attributes.position.array, 0);
+  pos.set(g2.attributes.position.array, g1.attributes.position.array.length);
+  const uv = new Float32Array(g1.attributes.uv.array.length * 2);
+  uv.set(g1.attributes.uv.array, 0);
+  uv.set(g2.attributes.uv.array, g1.attributes.uv.array.length);
+  const idx1 = g1.index.array, vCount = g1.attributes.position.count;
+  const idx = new Uint16Array(idx1.length * 2);
+  idx.set(idx1, 0);
+  for (let i = 0; i < idx1.length; i++) idx[idx1.length + i] = idx1[i] + vCount;
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  return out;
+}
+const flameMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 }, uWindX: { value: 0 } },
+  vertexShader: `
+    uniform float uTime; uniform float uWindX;
+    varying vec2 vUv; varying float vSeed;
+    void main() {
+      vUv = uv; vSeed = float(gl_InstanceID) * 1.37;
+      vec3 p = position;
+      float bend = pow(uv.y, 1.6);
+      p.x += uWindX * bend * 0.75 + sin(uTime * 7.5 + vSeed + uv.y * 5.0) * 0.09 * bend;
+      p.z += cos(uTime * 6.2 + vSeed * 1.3 + uv.y * 4.0) * 0.07 * bend;
+      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+    }`,
+  fragmentShader: `
+    uniform float uTime;
+    varying vec2 vUv; varying float vSeed;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
+    float fbm(vec2 p){ return 0.62*n(p) + 0.38*n(p*2.15 + 3.1); }
+    void main() {
+      vec2 uv = vUv;
+      float f = fbm(vec2(uv.x * 3.8 + vSeed, uv.y * 2.6 - uTime * 3.8));
+      float dx = abs(uv.x - 0.5) * 2.0;
+      float width = mix(0.95, 0.12, pow(uv.y, 0.85));
+      float shape = 1.0 - smoothstep(width * 0.15, width, dx + (f - 0.5) * 0.55);
+      float vert = smoothstep(0.0, 0.14, uv.y) * (1.0 - smoothstep(0.25, 1.0, uv.y + (f - 0.45) * 0.45));
+      float a = shape * vert;
+      if (a < 0.03) discard;
+      vec3 col = mix(vec3(0.95, 0.2, 0.02), vec3(1.0, 0.68, 0.1), smoothstep(0.15, 0.6, a));
+      col = mix(col, vec3(1.0, 0.96, 0.78), smoothstep(0.65, 0.95, a * (1.0 - uv.y * 0.6)));
+      gl_FragColor = vec4(col, a * 0.78);
+    }`
+});
+const flameInst = new THREE.InstancedMesh(createCrossCardGeometry(), flameMat, FLAME_MAX);
+flameInst.count = 0;
+flameInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+flameInst.frustumCulled = false;
+scene.add(flameInst);
+const dummyObj = new THREE.Object3D();
+
+const SMOKE_N = 180;
+const smokePos = new Float32Array(SMOKE_N*3), smokeVel = new Float32Array(SMOKE_N*3), smokeLife = new Float32Array(SMOKE_N);
+const smokeGeom = new THREE.BufferGeometry();
+smokeGeom.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+const smokePts = new THREE.Points(smokeGeom, new THREE.PointsMaterial({ color: 0x333840, size: 0.55, transparent: true, opacity: 0.42, depthWrite: false }));
+scene.add(smokePts);
+let smokePtr = 0;
+function spawnSmoke(x, y, z) {
+  const k = smokePtr % SMOKE_N; smokePtr++;
+  smokePos[k*3] = x; smokePos[k*3+1] = y; smokePos[k*3+2] = z;
+  smokeVel[k*3] = (Math.random()-0.5)*0.6; smokeVel[k*3+1] = 1.2 + Math.random()*1.1; smokeVel[k*3+2] = (Math.random()-0.5)*0.6;
+  smokeLife[k] = 1.1 + Math.random()*0.9;
+}
 
 // --- Preallocated Element Buffers ---
 // 1. Rain (550 drops in 1 LineSegments + ripples)
@@ -614,21 +854,6 @@ const windGeom = new THREE.BufferGeometry();
 windGeom.setAttribute('position', new THREE.BufferAttribute(windPos, 3));
 const windLines = new THREE.LineSegments(windGeom, new THREE.LineBasicMaterial({ color: 0xccfbf1, transparent: true, opacity: 0.4 }));
 windLines.visible = false; scene.add(windLines);
-
-// 3. Fire embers & trails
-const FIRE_N = 280;
-const firePos = new Float32Array(FIRE_N * 3), fireVel = new Float32Array(FIRE_N * 3), fireLife = new Float32Array(FIRE_N);
-const fireGeom = new THREE.BufferGeometry();
-fireGeom.setAttribute('position', new THREE.BufferAttribute(firePos, 3));
-const firePoints = new THREE.Points(fireGeom, new THREE.PointsMaterial({ color: 0xff7b29, size: 0.22, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
-scene.add(firePoints);
-let firePtr = 0;
-function spawnFireParticle(x, y, z, vy = 2.6) {
-  const k = firePtr % FIRE_N; firePtr++;
-  firePos[k*3] = x; firePos[k*3+1] = y; firePos[k*3+2] = z;
-  fireVel[k*3] = (Math.random()-0.5)*1.4; fireVel[k*3+1] = vy + Math.random()*2.5; fireVel[k*3+2] = (Math.random()-0.5)*1.4;
-  fireLife[k] = 0.6 + Math.random()*0.7;
-}
 
 // 4. Sand splashes
 const SAND_N = 260;
@@ -679,7 +904,6 @@ const physTableMats = {};
 const physDiceMats = {};
 const floorMaterial = new CANNON.Material('floor');
 const floorContacts = {};
-const diceContacts = [];
 Object.keys(TABLE_SKINS_CFG).forEach(k => physTableMats[k] = new CANNON.Material('t_' + k));
 MAT_KEYS.forEach(k => {
   physDiceMats[k] = new CANNON.Material('d_' + k);
@@ -700,12 +924,10 @@ MAT_KEYS.forEach((m1, i) => {
   for (let j = i; j < MAT_KEYS.length; j++) {
     const m2 = MAT_KEYS[j];
     const c1 = DICE_MATERIALS_CFG[m1], c2 = DICE_MATERIALS_CFG[m2];
-    const restitution = (c1.restitution + c2.restitution) * 0.6;
     const contact = new CANNON.ContactMaterial(physDiceMats[m1], physDiceMats[m2], {
       friction: (c1.friction + c2.friction) * 0.35,
-      restitution: Math.min(0.95, restitution)
+      restitution: Math.min(0.95, (c1.restitution + c2.restitution) * 0.6)
     });
-    diceContacts.push({ contact, restitution });
     world.addContactMaterial(contact);
   }
 });
@@ -727,10 +949,12 @@ const wallBodies = [
 ];
 
 const TEMPLATES = createAllTemplates();
-let currentElem = 'none';
-let currentSkin = 'felt';
+let currentSkin = 'oak';
 let currentMat = 'mix';
-let pool = { K20: 1, K12: 1, K6: 1 };
+let torchMode = true, flamingRoll = false;
+let windOn = false, rainOn = false, sandOn = false;
+let fireCoverage = 0;
+let pool = { K6: 1, K8: 1, K12: 1, K20: 1 };
 let modifier = 0;
 let rollModifier = 0;
 let activeDice = [];
@@ -745,22 +969,25 @@ function windGust(time) { return 0.55 + 0.45 * Math.sin(time * 2.1) * Math.cos(t
 world.addEventListener('preStep', () => {
   const time = world.time;
   const canApplyForces = rolling && time - rollStartedAt < SETTLE_ASSIST_AFTER;
-  const gust = currentElem === 'wind' ? windGust(time) : 0;
+  const gust = windOn ? windGust(time) : 0;
   for (const { body } of activeDice) {
-    const inSand = currentElem === 'sand' && body.position.y < 1;
+    const inSand = sandOn && body.position.y < 1;
     body.linearDamping = inSand ? 0.72 : 0.01;
     body.angularDamping = inSand ? 0.78 : 0.01;
     if (!canApplyForces || body.sleepState === CANNON.Body.SLEEPING) continue;
 
     const airborne = THREE.MathUtils.smoothstep(body.position.y, 0.85, 1.7);
-    if (currentElem === 'wind') {
+    if (windOn) {
       const factor = Math.max(airborne, 0.4 * THREE.MathUtils.smoothstep(body.velocity.length(), 0.15, 1.4));
       elementForce.set((11 + gust * 14) * factor, 0, Math.sin(time * 3) * 2.5 * factor);
       body.applyForce(elementForce);
-    } else if (currentElem === 'fire' && airborne > 0) {
-      elementForce.set(Math.sin(time * 7 + body.id) * 2, 9.5, Math.cos(time * 6 + body.id) * 2);
-      elementForce.scale(airborne, elementForce);
-      body.applyForce(elementForce);
+    }
+    if (body.position.y < 2.8) {
+      const { flame } = fireGrid.sampleWorld(body.position.x, body.position.z);
+      if (flame > 0.25) {
+        elementForce.set(gust * 6 * flame, flame * 14, 0);
+        body.applyForce(elementForce);
+      }
     }
   }
 });
@@ -792,37 +1019,29 @@ function updateTelemetry() {
 
 function applyEnvironment() {
   const sc = TABLE_SKINS_CFG[currentSkin];
-  const sand = currentElem === 'sand';
-  const rain = currentElem === 'rain';
-  const fire = currentElem === 'fire';
-  const wind = currentElem === 'wind';
 
   for (const matKey of MAT_KEYS) {
     const material = DICE_MATERIALS_CFG[matKey];
     const contact = floorContacts[matKey];
-    const friction = (sc.friction + material.friction) * 0.5;
+    const friction = (sc.friction + material.friction) * 0.5 + (sandOn ? 0.35 : 0);
     const restitution = Math.min(0.92, (sc.restitution + material.restitution) * 0.55);
-    contact.friction = sand ? friction + 0.35 : rain ? friction * 0.45 : friction;
-    contact.restitution = restitution * (sand ? 0.15 : rain ? 0.85 : 1);
-  }
-  for (const { contact, restitution } of diceContacts) {
-    contact.restitution = Math.min(0.95, restitution * (fire ? 1.5 : 1));
+    contact.friction = friction * (rainOn ? 0.45 : 1);
+    contact.restitution = restitution * (sandOn ? 0.15 : 1) * (rainOn ? 0.85 : 1);
   }
 
   tableMaterial.map = tableTextures[currentSkin];
-  tableMaterial.roughness = sand ? 0.97 : rain ? Math.min(0.18, sc.roughness * 0.35) : sc.roughness;
+  tableMaterial.roughness = rainOn ? Math.min(0.18, sc.roughness * 0.35) : sandOn ? 0.97 : sc.roughness;
   tableMaterial.metalness = sc.metalness;
-  tableMaterial.clearcoat = sand ? 0 : rain ? 1 : sc.clearcoat;
+  tableMaterial.clearcoat = rainOn ? 1 : sandOn ? 0 : sc.clearcoat;
+  tableUniforms.uIsIce.value = currentSkin === 'ice' ? 1 : 0;
   tableMaterial.needsUpdate = true;
   wallBodies.forEach(body => { body.material = physTableMats[currentSkin]; });
-  sandOverlay.visible = sand;
-  sandOverlay.material.opacity = sand ? 0.72 : 0;
-  sandPoints.visible = sand;
-  rainLines.visible = rain;
-  ripples.forEach(({ mesh }) => { mesh.visible = rain; });
-  firePoints.visible = fire;
-  fireLight.intensity = fire ? 14 : 0;
-  windLines.visible = wind;
+  sandOverlay.visible = sandOn;
+  sandOverlay.material.opacity = sandOn ? 0.72 : 0;
+  sandPoints.visible = sandOn;
+  rainLines.visible = rainOn;
+  ripples.forEach(({ mesh }) => { mesh.visible = rainOn; });
+  windLines.visible = windOn;
   updateAmbientAudio();
   updateTelemetry();
 }
@@ -850,7 +1069,11 @@ function rebuildDice() {
     rolling = false;
     resultEl.textContent = 'Wynik: —';
   }
-  activeDice.forEach(d => { scene.remove(d.mesh); world.removeBody(d.body); });
+  for (const { mesh, body, matKey } of activeDice) {
+    scene.remove(mesh);
+    world.removeBody(body);
+    if (matKey === 'metal') mesh.material.forEach(material => material.dispose());
+  }
   activeDice = [];
   let idx = 0;
   DICE_TYPES.forEach(type => {
@@ -860,7 +1083,8 @@ function rebuildDice() {
       const mk = currentMat === 'mix' ? MAT_KEYS[idx % MAT_KEYS.length] : currentMat;
       idx++;
       const mcfg = DICE_MATERIALS_CFG[mk];
-      const mesh = new THREE.Mesh(tpl.geom, tpl.getMaterials(mk));
+      const materials = tpl.getMaterials(mk);
+      const mesh = new THREE.Mesh(tpl.geom, mk === 'metal' ? materials.map(material => material.clone()) : materials);
       mesh.castShadow = true; mesh.receiveShadow = true;
       scene.add(mesh);
       const body = new CANNON.Body({
@@ -875,11 +1099,12 @@ function rebuildDice() {
         if (v > 1.1) {
           lastHit = now;
           playMaterialSound(v, mk, currentSkin);
-          if (currentElem === 'sand' && e.body === floorBody) {
+          if (sandOn && e.body === floorBody) {
             spawnSandSplash(body.position, Math.min(28, Math.floor(v * 3)));
           }
-          if (currentElem === 'fire') {
-            for (let i = 0; i < 8; i++) spawnFireParticle(body.position.x, body.position.y, body.position.z, 3.5);
+          if (mk === 'obsidian' && v > 5 && e.body === floorBody) {
+            fireGrid.igniteWorld(body.position.x, body.position.z, 0.7, 0.9, currentSkin === 'stone' ? 0.2 : 0);
+            emitSparks(body.position, 10);
           }
           if (mk === 'metal' && v > 4.5) {
             shakeAmp = Math.min(0.32, shakeAmp + v * 0.018);
@@ -888,7 +1113,7 @@ function rebuildDice() {
         }
       });
       world.addBody(body);
-      activeDice.push({ type, tpl, mesh, body });
+      activeDice.push({ type, tpl, mesh, body, matKey: mk, heat: 0, onFire: false });
     }
   });
   updateTelemetry();
@@ -904,6 +1129,8 @@ function beginRoll(continueCurrentRoll = false) {
   resultEl.textContent = 'Toczy się...';
 }
 
+function canBurn(material) { return material !== 'metal' && material !== 'obsidian'; }
+
 function rollPool(dirX = 0, dirZ = 0) {
   if (!activeDice.length) return;
   beginRoll();
@@ -914,6 +1141,10 @@ function rollPool(dirX = 0, dirZ = 0) {
     d.body.quaternion.setFromEuler(Math.random()*6, Math.random()*6, Math.random()*6);
     d.body.velocity.set(dirX || (Math.random()-0.5)*9, 2 + Math.random()*2.5, dirZ || (-7 - Math.random()*5));
     d.body.angularVelocity.set((Math.random()-0.5)*22, (Math.random()-0.5)*22, (Math.random()-0.5)*22);
+    if (flamingRoll) {
+      d.heat = 1;
+      d.onFire = canBurn(d.matKey);
+    }
   });
 }
 
@@ -947,7 +1178,7 @@ function readDie(d) {
 }
 
 function finalizeRoll() {
-  const results = activeDice.map(d => ({ type: d.type, ...readDie(d) }));
+  const results = activeDice.map(d => ({ type: d.type, position: d.mesh.position, ...readDie(d) }));
   const modText = rollModifier === 0 ? '' : formatModifier(rollModifier);
   let display = '', total = 0, cls = 'result-pill';
 
@@ -963,7 +1194,14 @@ function finalizeRoll() {
     const sum = results.reduce((a, r) => a + r.num, 0);
     total = sum + rollModifier;
     display = `Suma: ${total}${modText ? ` (${sum}${modText})` : ''}`;
-    if (results.some(r => r.type === 'K20' && r.num === 20)) { display += ' ★ KRYTYK!'; cls += ' crit'; }
+    const criticalHits = results.filter(r => r.type === 'K20' && r.num === 20);
+    if (criticalHits.length) {
+      display += ' ★ KRYTYK!';
+      cls += ' crit';
+      for (const { position } of criticalHits) {
+        fireGrid.igniteWorld(position.x, position.z, 2.2, 1, currentSkin === 'stone' ? 0.4 : 0, 0.9);
+      }
+    }
     else if (results.some(r => r.type === 'K20' && r.num === 1)) { display += ' 💀 PECH!'; cls += ' fumble'; }
   }
   resultEl.className = cls;
@@ -977,19 +1215,50 @@ function finalizeRoll() {
   ).join('');
 }
 
-// --- Raycaster Flick ---
+// --- Table painting and dice gestures ---
 const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
+const canvas = renderer.domElement;
 let pointerDownPos = null;
-renderer.domElement.addEventListener('pointerdown', e => {
+let firePointer = null;
+
+function aimAtPointer(event) {
+  const bounds = canvas.getBoundingClientRect();
+  pointerNdc.set((event.clientX - bounds.left) / bounds.width * 2 - 1, 1 - (event.clientY - bounds.top) / bounds.height * 2);
+  raycaster.setFromCamera(pointerNdc, camera);
+}
+
+function igniteAtPointer(event) {
+  aimAtPointer(event);
+  const [hit] = raycaster.intersectObject(tableTop);
+  if (!hit) return;
+  fireGrid.igniteWorld(hit.point.x, hit.point.z, 0.85, 1, currentSkin === 'stone' ? 0.35 : 0);
+  if (currentSkin === 'ice' && Math.random() < 0.25) playNoiseBurst(0.14, 'highpass', 2600, 0.16);
+}
+
+canvas.addEventListener('pointerdown', e => {
+  if (!e.isPrimary || e.button !== 0) return;
+  canvas.setPointerCapture(e.pointerId);
+  if (torchMode || e.shiftKey) {
+    firePointer = e.pointerId;
+    ensureAudio();
+    igniteAtPointer(e);
+    return;
+  }
   pointerDownPos = { x: e.clientX, y: e.clientY };
 });
-renderer.domElement.addEventListener('pointercancel', () => { pointerDownPos = null; });
-renderer.domElement.addEventListener('pointerup', e => {
-  if (!pointerDownPos) return;
+canvas.addEventListener('pointermove', e => {
+  if (firePointer === e.pointerId) igniteAtPointer(e);
+});
+canvas.addEventListener('lostpointercapture', () => {
+  firePointer = null;
+  pointerDownPos = null;
+});
+canvas.addEventListener('pointerup', e => {
+  if (!pointerDownPos || !e.isPrimary) return;
   const dx = e.clientX - pointerDownPos.x, dy = e.clientY - pointerDownPos.y, dist = Math.hypot(dx, dy);
   if (dist < 10) {
-    const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-    raycaster.setFromCamera(ndc, camera);
+    aimAtPointer(e);
     const hits = raycaster.intersectObjects(activeDice.map(d => d.mesh));
     if (hits.length) {
       const d = activeDice.find(item => item.mesh === hits[0].object);
@@ -1008,20 +1277,29 @@ renderer.domElement.addEventListener('pointerup', e => {
   pointerDownPos = null;
 });
 
-const elementButtons = document.querySelectorAll('#elemBar button');
-elementButtons.forEach(button => button.addEventListener('click', () => {
-  currentElem = button.dataset.elem;
-  for (const option of elementButtons) {
-    const selected = option === button;
-    option.classList.toggle('active', selected);
-    option.setAttribute('aria-pressed', String(selected));
-  }
-  ensureAudio();
-  applyEnvironment();
-}));
+for (const [id, toggle, onChange] of [
+  ['btnTorch', () => (torchMode = !torchMode)],
+  ['btnFlamingRoll', () => (flamingRoll = !flamingRoll)],
+  ['togWind', () => (windOn = !windOn), applyEnvironment],
+  ['togRain', () => (rainOn = !rainOn), applyEnvironment],
+  ['togSand', () => (sandOn = !sandOn), applyEnvironment],
+]) {
+  const button = document.getElementById(id);
+  button.addEventListener('click', () => {
+    const active = toggle();
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    ensureAudio();
+    onChange?.();
+  });
+}
+document.getElementById('btnResetTable').addEventListener('click', resetFire);
 document.querySelectorAll('#skinBtns button').forEach(b => b.addEventListener('click', () => {
+  if (currentSkin === b.dataset.skin) return;
   document.querySelectorAll('#skinBtns button').forEach(x => x.classList.remove('active'));
-  b.classList.add('active'); currentSkin = b.dataset.skin; applyEnvironment();
+  b.classList.add('active'); currentSkin = b.dataset.skin;
+  resetFire();
+  applyEnvironment();
 }));
 document.querySelectorAll('#matBtns button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('#matBtns button').forEach(x => x.classList.remove('active'));
@@ -1080,23 +1358,118 @@ addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camer
 applyEnvironment();
 renderPoolUI();
 rebuildDice();
+fireGrid.igniteWorld(0, 0, 1.3, 1);
 rollPool();
 
-let last = performance.now();
-let nextWindAudioUpdate = 0;
+const burnStat = document.getElementById('stBurn');
+const damageStat = document.getElementById('stChar');
+
+function updateFireStats(burning, damaged) {
+  fireCoverage = burning;
+  burnStat.textContent = `${(burning * 100).toFixed(1)}%`;
+  damageStat.textContent = `${(damaged * 100).toFixed(1)}%`;
+}
+
+function resetFire() {
+  fireGrid.reset(currentSkin);
+  for (const die of activeDice) {
+    die.heat = 0;
+    die.onFire = false;
+    if (die.matKey === 'metal') {
+      die.mesh.material.forEach(material => { material.emissiveIntensity = 0; });
+    }
+  }
+  flameInst.count = 0;
+  smokeLife.fill(0);
+  clusterLightL.intensity = clusterLightR.intensity = 0;
+  updateFireStats(0, 0);
+  updateAmbientAudio();
+}
+
+function updateDiceHeat(dt) {
+  for (const die of activeDice) {
+    const { x, y, z } = die.body.position;
+    const { temp } = fireGrid.sampleWorld(x, z);
+    const heating = !rainOn && y < 1 && temp > 0.32;
+    die.heat = THREE.MathUtils.clamp(die.heat + dt * (heating ? 0.9 : rainOn ? -0.9 : -0.12), 0, 1);
+    if (heating && canBurn(die.matKey) && die.heat > 0.45) die.onFire = true;
+    if (rainOn || die.heat < 0.15) die.onFire = false;
+    if (y < 0.95 && (die.onFire || (die.matKey === 'metal' && die.heat > 0.45))) {
+      fireGrid.igniteWorld(x, z, 0.55, die.heat, currentSkin === 'stone' ? 0.15 : 0);
+    }
+    if (die.matKey === 'metal') {
+      for (const material of die.mesh.material) {
+        material.emissive.setHex(0xff3b00);
+        material.emissiveIntensity = die.heat * 2.2;
+      }
+    }
+  }
+}
+
+function updateFireScene(dt, t, windX) {
+  updateDiceHeat(dt);
+  const { burnPct, charPct } = fireGrid.step(dt, currentSkin, windX, rainOn, sandOn);
+  updateFireStats(burnPct, charPct);
+  updateAmbientAudio(windX);
+
+  const hotCells = [];
+  let lx=0, lz=0, lw=0, rx=0, rz=0, rw=0;
+  for (let z = 1; z < GRID - 1; z += 2) {
+    for (let x = 1; x < GRID - 1; x += 2) {
+      const fl = fireGrid.flame[z * GRID + x];
+      if (fl > 0.14) {
+        const [wx, wz] = fireGrid.cellToWorld(x, z);
+        hotCells.push([wx, wz, fl]);
+        if (wx < 0) { lx += wx*fl; lz += wz*fl; lw += fl; }
+        else { rx += wx*fl; rz += wz*fl; rw += fl; }
+      }
+    }
+  }
+  hotCells.sort((a,b) => b[2] - a[2]);
+  let instCount = 0;
+  for (let i = 0; i < Math.min(FLAME_MAX - activeDice.length, hotCells.length); i++) {
+    const [wx, wz, fl] = hotCells[i];
+    dummyObj.position.set(wx, 0.02, wz);
+    dummyObj.rotation.set(0, (i * 1.7) % 6.28, 0);
+    const s = 0.55 + fl * 1.25;
+    dummyObj.scale.set(s, s * (0.85 + fl * 0.7), s);
+    dummyObj.updateMatrix();
+    flameInst.setMatrixAt(instCount++, dummyObj.matrix);
+    if (Math.random() < 0.07) spawnSmoke(wx, 0.9 + fl, wz);
+  }
+  for (const d of activeDice) {
+    if (d.onFire && instCount < FLAME_MAX) {
+      dummyObj.position.set(d.mesh.position.x, d.mesh.position.y + 0.15, d.mesh.position.z);
+      dummyObj.rotation.set(0, t * 2, 0);
+      dummyObj.scale.set(0.85, 0.95, 0.85);
+      dummyObj.updateMatrix();
+      flameInst.setMatrixAt(instCount++, dummyObj.matrix);
+    }
+  }
+  flameInst.count = instCount;
+  flameInst.instanceMatrix.needsUpdate = true;
+
+  clusterLightL.intensity = lw > 0.1 ? Math.min(20, lw * 2.4 + Math.sin(t*22)*2) : 0;
+  if (lw > 0.1) clusterLightL.position.set(lx/lw, 1.8, lz/lw);
+  clusterLightR.intensity = rw > 0.1 ? Math.min(20, rw * 2.4 + Math.cos(t*25)*2) : 0;
+  if (rw > 0.1) clusterLightR.position.set(rx/rw, 1.8, rz/rw);
+}
+
+let last = performance.now(), fireElapsed = 0;
 function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const t = now * 0.001;
+  const windX = windOn ? windGust(world.time) : 0;
+  tableUniforms.uTime.value = t;
+  flameMat.uniforms.uTime.value = t;
+  flameMat.uniforms.uWindX.value = windX;
   world.step(1/60, dt, 4);
 
   let allSlow = true;
   for (const d of activeDice) {
     d.mesh.position.copy(d.body.position);
     d.mesh.quaternion.copy(d.body.quaternion);
-    if (currentElem === 'fire' && rolling && d.body.velocity.length() > 1.2 && Math.random() < 0.5) {
-      spawnFireParticle(d.mesh.position.x, d.mesh.position.y, d.mesh.position.z, 2);
-    }
     if (d.body.velocity.length() > REST_SPEED || d.body.angularVelocity.length() > REST_SPEED) allSlow = false;
   }
   if (rolling) {
@@ -1111,8 +1484,14 @@ function animate(now) {
     } else settleTimer = 0;
   }
 
+  fireElapsed += dt;
+  if (fireElapsed >= 0.05) {
+    updateFireScene(fireElapsed, t, windX);
+    fireElapsed = 0;
+  }
+
   // Animate visual layers
-  if (currentElem === 'rain') {
+  if (rainOn) {
     for (let i = 0; i < RAIN_N; i++) {
       rainPos[i*6+1] -= 22 * dt; rainPos[i*6+4] -= 22 * dt;
       if (rainPos[i*6+1] < 0) {
@@ -1133,13 +1512,8 @@ function animate(now) {
       r.mesh.material.opacity = (1 - r.age) * 0.55;
     });
   }
-  if (currentElem === 'wind') {
-    const gust = windGust(world.time);
-    if (now >= nextWindAudioUpdate) {
-      updateAmbientAudio(gust);
-      nextWindAudioUpdate = now + 100;
-    }
-    const spd = 12 + gust * 14;
+  if (windOn) {
+    const spd = 12 + windX * 14;
     for (let i = 0; i < WIND_N; i++) {
       windPos[i*6] += spd * dt; windPos[i*6+3] += spd * dt;
       if (windPos[i*6] > 9) {
@@ -1150,18 +1524,15 @@ function animate(now) {
     }
     windGeom.attributes.position.needsUpdate = true;
   }
-  if (currentElem === 'fire') {
-    fireLight.intensity = 12 + Math.sin(t * 24) * 3.5 + Math.cos(t * 37) * 2.5;
-    fireLight.position.x = Math.sin(t * 3.1) * 1.4;
-    for (let k = 0; k < 3; k++) spawnFireParticle((Math.random()-0.5)*TABLE_W*0.85, 0.05, (Math.random()-0.5)*TABLE_D*0.85, 2.2);
+  for (let i = 0; i < SMOKE_N; i++) {
+    if (smokeLife[i] > 0) {
+      smokeLife[i] -= dt;
+      smokePos[i*3] += (smokeVel[i*3] + windX * 2.8) * dt;
+      smokePos[i*3+1] += smokeVel[i*3+1] * dt;
+      smokePos[i*3+2] += smokeVel[i*3+2] * dt;
+    } else smokePos[i*3+1] = -99;
   }
-  for (let i = 0; i < FIRE_N; i++) {
-    if (fireLife[i] > 0) {
-      fireLife[i] -= dt;
-      firePos[i*3] += fireVel[i*3]*dt; firePos[i*3+1] += fireVel[i*3+1]*dt; firePos[i*3+2] += fireVel[i*3+2]*dt;
-    } else firePos[i*3+1] = -99;
-  }
-  fireGeom.attributes.position.needsUpdate = true;
+  smokeGeom.attributes.position.needsUpdate = true;
   for (let i = 0; i < SAND_N; i++) {
     if (sandLife[i] > 0) {
       sandLife[i] -= dt; sandVel[i*3+1] -= 15 * dt;

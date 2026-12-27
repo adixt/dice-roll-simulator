@@ -1,23 +1,24 @@
-# Rzut Kością 3D — Wersja 6 (Przełącznik Żywiołów)
+# Rzut Kością 3D — Wersja 7 (Symulacja Ognia FireGrid 64×64)
 
-Przełącznik w górnym pasku pozwala wybrać **Piasek**, **Deszcz**, **Ogień**, **Wiatr** albo **Brak**. Każdy żywioł można łączyć z dowolną skórką stołu i materiałem kości.
+Ogień rozprzestrzenia się po blacie, a kości mogą się nagrzewać i przenosić żar.
 
-## Nowości względem v5
+## Nowości względem v6
 
-- **Piasek** – grząskie podłoże (`restitution × 0.15`, wysokie tłumienie przy blacie), fontanny piasku przy uderzeniach, stłumiony dźwięk
-- **Deszcz** – mokry blat (`−55%` tarcia), 550 kropli (`LineSegments`), pierścienie wodne, mokry połysk PBR, szum deszczu
-- **Ogień** – prądy konwekcyjne, migoczące `PointLight`, iskry `AdditiveBlending`, smugi żaru za kośćmi, pomruk ognia
-- **Wiatr** – zmienne podmuchy boczne (mocniej działają na lekkie kości niż ciężki Metal), wygaszanie na blacie dla pewnego odczytu wyniku, smugi wiatru i modulowany świst
+- **FireGrid 64×64** wykorzystuje `DataTexture` i obejmuje dyfuzja ciepła, adwekcja z wiatrem, spalanie paliwa, nieodwracalne zwęglanie (Dąb/Filc) i topnienie Lodu w kałuże
+- **Renderowanie** obejmuje `onBeforeCompile` na blacie (żar w skali ciała doskonale czarnego + zwęglenie), 260 instancji płomieni FBM (`InstancedMesh`) wyginanych przez wiatr oraz 2 dynamiczne klastry światła `PointLight`
+- Palące się kości roznoszą ogień, Metal rozgrzewa się do czerwoności, Obsydian krzesa iskry, Nat 20 wybucha ognistym kręgiem; w pasku **🔥 Pochodnia**, **☄️ Płonący rzut**, **🧹 Odnów stół** oraz łączone żywioły
+
+Pochodnia jest domyślnie włączona. Przeciągnij po stole, aby go podpalić, lub użyj `Shift` z przeciągnięciem przy wyłączonej Pochodni. Włącz **Płonący rzut**, aby rozgrzać kości przed kolejnym rzutem. **Odnów stół** czyści żar, zwęglenie, ślady topnienia i temperaturę kości. Wiatr, deszcz i piasek można włączać niezależnie.
 
 ## Funkcje
 
 - Pula do 12 kości (`K4`, `K6`, `K8`, `K10`, `K12`, `K20`, `K%`). Lewy przycisk myszy dodaje kość, prawy ją odejmuje
 - Szybkie presety `1×K20`, `1×K12`, `2×K6`, `K100`, `K6+K12+K20` i `Zestaw RPG`
-- Rzut przyciskiem, spacją lub przeciągnięciem, pstrykanie kości oraz wstrząs stołu przyciskiem lub klawiszem `W`
+- Rzut przyciskiem, spacją lub przeciągnięciem przy wyłączonej Pochodni, pstrykanie kości oraz wstrząs stołu przyciskiem lub klawiszem `W`
 - Modyfikator dodatni lub ujemny, zwijana historia 10 rzutów oraz oznaczenia krytyka i pecha na K20
 - K12 z płaskimi pięciokątnymi ściankami i K100 z regułą `00 + 0 = 100`
 
-Domyślna pula to K6, K12 i K20 w trybie **Mix**. Telemetria uwzględnia wybrany żywioł i materiały kości.
+Domyślna pula to K6, K8, K12 i K20 w trybie **Mix**.
 
 ## Uruchomienie lokalne
 
