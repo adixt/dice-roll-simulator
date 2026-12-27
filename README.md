@@ -12,14 +12,17 @@ Rozbudowa MVP o pełny zestaw 7 kości RPG (`K4, K6, K8, K10, K12, K20, K%`).
 
 ## Uruchomienie lokalne
 
-Uruchom serwer z katalogu projektu.
+Użyj wersji Node.js wskazanej w `.nvmrc` (`nvm use`) i uruchom polecenia w katalogu projektu.
 
 ```sh
-python3 -m http.server 8000
+npm ci
+npm run dev
 ```
 
-Otwórz [localhost:8000](http://localhost:8000) w przeglądarce z obsługą WebGL. Aplikacja pobiera Three.js i cannon-es z CDN, więc przy ładowaniu strony potrzebuje połączenia z internetem.
+Otwórz [localhost:5173](http://localhost:5173) w przeglądarce z obsługą WebGL. `npm run build` zapisuje gotową stronę z zależnościami w `dist/`.
 
 ## GitHub Pages
 
-W ustawieniach repozytorium wybierz **Pages** i ustaw katalog główny gałęzi `main` jako źródło publikacji.
+GitHub Actions sprawdza build w pull requestach do `main` i publikuje `dist/` po zmianach na `main`. Źródłem publikacji w **Settings → Pages** jest **GitHub Actions**. [Symulator na GitHub Pages](https://adixt.github.io/dice-roll-simulator/)
+
+Dependabot co tydzień sprawdza wersje zależności npm i akcji GitHub. Jego pull requesty przechodzą ten sam build.
