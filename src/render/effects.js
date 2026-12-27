@@ -10,33 +10,6 @@ const SAND_N = 260;
 const MAX_SPARKS = 180;
 const MAX_DROPS = 100;
 
-function createCrossCardGeometry() {
-  const g1 = new THREE.PlaneGeometry(0.68, 1.35, 1, 6);
-  g1.translate(0, 0.675, 0);
-  const g2 = g1.clone();
-  g2.rotateY(Math.PI / 2);
-
-  const pos = new Float32Array(g1.attributes.position.array.length * 2);
-  pos.set(g1.attributes.position.array, 0);
-  pos.set(g2.attributes.position.array, g1.attributes.position.array.length);
-
-  const uv = new Float32Array(g1.attributes.uv.array.length * 2);
-  uv.set(g1.attributes.uv.array, 0);
-  uv.set(g2.attributes.uv.array, g1.attributes.uv.array.length);
-
-  const idx1 = g1.index.array;
-  const vCount = g1.attributes.position.count;
-  const idx = new Uint16Array(idx1.length * 2);
-  idx.set(idx1, 0);
-  for (let i = 0; i < idx1.length; i++) idx[idx1.length + i] = idx1[i] + vCount;
-
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  out.setIndex(new THREE.BufferAttribute(idx, 1));
-  return out;
-}
-
 function createFlameMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true,
@@ -52,8 +25,9 @@ function createFlameMaterial() {
         vec3 p = position;
         float bend = pow(uv.y, 1.6);
         p.x += uWindX * bend * 0.75 + sin(uTime * 7.5 + vSeed + uv.y * 5.0) * 0.09 * bend;
-        p.z += cos(uTime * 6.2 + vSeed * 1.3 + uv.y * 4.0) * 0.07 * bend;
-        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+        vec4 origin = modelViewMatrix * instanceMatrix[3];
+        vec2 scale = vec2(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz));
+        gl_Position = projectionMatrix * (origin + vec4(p.xy * scale, 0.0, 0.0));
       }`,
     fragmentShader: `
       uniform float uTime;
@@ -62,7 +36,10 @@ function createFlameMaterial() {
       float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y); }
       float fbm(vec2 p){ return 0.62*n(p) + 0.38*n(p*2.15 + 3.1); }
       void main() {
-        vec2 uv = vUv;
+        vec2 field = vUv * 4.0 + vec2(vSeed, -uTime * 3.1);
+        vec2 curl = vec2(n(field + vec2(0.0, 0.08)) - n(field - vec2(0.0, 0.08)),
+                        n(field - vec2(0.08, 0.0)) - n(field + vec2(0.08, 0.0)));
+        vec2 uv = vUv + curl * 0.78 * vUv.y;
         float f = fbm(vec2(uv.x * 3.8 + vSeed, uv.y * 2.6 - uTime * 3.8));
         float dx = abs(uv.x - 0.5) * 2.0;
         float width = mix(0.95, 0.12, pow(uv.y, 0.85));
@@ -72,14 +49,18 @@ function createFlameMaterial() {
         if (a < 0.03) discard;
         vec3 col = mix(vec3(0.95, 0.2, 0.02), vec3(1.0, 0.68, 0.1), smoothstep(0.15, 0.6, a));
         col = mix(col, vec3(1.0, 0.96, 0.78), smoothstep(0.65, 0.95, a * (1.0 - uv.y * 0.6)));
-        gl_FragColor = vec4(col, a * 0.78);
+        gl_FragColor = vec4(col * 1.9, a * 0.82);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }`,
   });
 }
 
-export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLightR, chimneyLight }) {
+export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLightR, chimneyLight }, sandGrid) {
   const flameMat = createFlameMaterial();
-  const flameInst = new THREE.InstancedMesh(createCrossCardGeometry(), flameMat, FLAME_MAX);
+  const flameGeometry = new THREE.PlaneGeometry(0.68, 1.35, 1, 6);
+  flameGeometry.translate(0, 0.675, 0);
+  const flameInst = new THREE.InstancedMesh(flameGeometry, flameMat, FLAME_MAX);
   flameInst.count = 0;
   flameInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   flameInst.frustumCulled = false;
@@ -208,6 +189,7 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     sandGeom,
     new THREE.PointsMaterial({ color: 0xe6c27a, size: 0.14, transparent: true, opacity: 0.95 })
   );
+  sandPoints.frustumCulled = false;
   scene.add(sandPoints);
   let sandPtr = 0;
 
@@ -216,12 +198,21 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
       const k = sandPtr % SAND_N;
       sandPtr++;
       sandPos[k * 3] = pos.x + (Math.random() - 0.5) * 0.4;
-      sandPos[k * 3 + 1] = 0.12;
+      sandPos[k * 3 + 1] = (fireGrid.surfaceHeight(pos.x, pos.z) ?? 0) + sandGrid.depthAt(pos.x, pos.z) + 0.04;
       sandPos[k * 3 + 2] = pos.z + (Math.random() - 0.5) * 0.4;
       sandVel[k * 3] = (Math.random() - 0.5) * 5.5;
       sandVel[k * 3 + 1] = 1.8 + Math.random() * 4.2;
       sandVel[k * 3 + 2] = (Math.random() - 0.5) * 5.5;
       sandLife[k] = 0.4 + Math.random() * 0.35;
+    }
+  }
+
+  function spawnSandDrain(x, y, z, amount) {
+    for (let i = 0; i < Math.min(3, Math.ceil(amount * 30)); i++) {
+      const k = sandPtr++ % SAND_N;
+      sandPos.set([x + (Math.random() - 0.5) * 0.21, y, z + (Math.random() - 0.5) * 0.21], k * 3);
+      sandVel.set([(Math.random() - 0.5) * 0.4, -1.5 - Math.random() * 2, (Math.random() - 0.5) * 0.4], k * 3);
+      sandLife[k] = 1.2 + Math.random() * 0.55;
     }
   }
 
@@ -277,8 +268,7 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     const limit = Math.min(FLAME_MAX - activeDice.length, hotspots.length);
     for (let i = 0; i < limit; i++) {
       const { x: wx, z: wz, intensity: fl } = hotspots[i];
-      dummyObj.position.set(wx, fireGrid.surfaceHeight(wx, wz) + 0.02, wz);
-      dummyObj.rotation.set(0, (i * 1.7) % 6.28, 0);
+      dummyObj.position.set(wx, fireGrid.surfaceHeight(wx, wz) + sandGrid.depthAt(wx, wz) + 0.02, wz);
       const s = 0.55 + fl * 1.25;
       dummyObj.scale.set(s, s * (0.85 + fl * 0.7), s);
       dummyObj.updateMatrix();
@@ -288,7 +278,6 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     for (const d of activeDice) {
       if (d.mesh.visible && d.onFire && instCount < FLAME_MAX) {
         dummyObj.position.set(d.mesh.position.x, d.mesh.position.y + 0.15, d.mesh.position.z);
-        dummyObj.rotation.set(0, t * 2, 0);
         dummyObj.scale.set(0.85, 0.95, 0.85);
         dummyObj.updateMatrix();
         flameInst.setMatrixAt(instCount++, dummyObj.matrix);
@@ -410,6 +399,8 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
   function resetFireEffects() {
     flameInst.count = 0;
     smokeLife.fill(0);
+    sandLife.fill(0);
+    sparkLife.fill(0);
     clusterLightL.intensity = 0;
     clusterLightR.intensity = 0;
     chimneyLight.intensity = 0;
@@ -421,6 +412,7 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     setWeatherVisibility,
     spawnSmoke,
     spawnSandSplash,
+    spawnSandDrain,
     emitSparks,
     updateFlameUniforms,
     updateFlames,

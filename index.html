@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Rzut Kością 3D — v8 Rapier3D, wypalane otwory i termowizja</title>
+<title>Rzut Kością 3D — v9 Piasek 3D i rozpad blatu</title>
 <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
@@ -14,9 +14,10 @@
     <button class="btn-pill" id="btnFlamingRoll" aria-pressed="false">☄️ Płonący rzut</button>
     <button class="btn-pill flir" id="btnFlir" aria-pressed="false">🌡️ Termowizja</button>
     <button class="btn-pill" id="btnResetTable">🧹 Odnów stół</button>
+    <button class="btn-pill" id="btnRing" aria-pressed="false">🔥 Podpal pierścień</button>
     <button class="btn-pill wind" id="togWind" aria-pressed="false">💨 Wiatr</button>
     <button class="btn-pill cool" id="togRain" aria-pressed="false">🌧️ Deszcz</button>
-    <button class="btn-pill sand" id="togSand" aria-pressed="false">🏜️ Piasek</button>
+    <button class="btn-pill sand" id="togSand" aria-pressed="false">🏜️ Piasek 3D</button>
   </div>
   <div class="pool-bar" id="poolBar"></div>
   <div class="mod-box">
@@ -62,6 +63,9 @@
       <div class="stat-line"><span>Zwęglenie / Topn.</span><strong id="stChar">0%</strong></div>
       <div class="stat-line"><span>Dziury na wylot</span><strong id="stHoles">0.0%</strong></div>
       <div class="stat-line"><span>Maks. temp.</span><strong id="stTemp">22°C</strong></div>
+      <div class="stat-line"><span>Odcięte wyspy</span><strong id="stIslands">0</strong></div>
+      <div class="stat-line"><span>Objętość piasku</span><strong id="stSand">0%</strong></div>
+      <div class="stat-line"><span>Przebicia metalem</span><strong id="stPunch">0</strong></div>
       <div class="stat-line"><span>W przepaści</span><strong id="stLost">0</strong></div>
       <h4>Telemetria Fizyki</h4>
       <div class="telemetry">
@@ -80,6 +84,7 @@
       <button class="btn-mini" data-preset="k100">K100</button>
       <button class="btn-mini" data-preset="mix3">K6+K12+K20</button>
       <button class="btn-mini" data-preset="rpg">Zestaw RPG</button>
+      <button class="btn-mini" data-preset="sand-demo" aria-pressed="false" title="K12 z akrylu i K20 z metalu">Próba piasku</button>
     </div>
     <div class="actions">
       <button class="btn-roll" id="btnRoll">🎲 RZUĆ (Spacja)</button>

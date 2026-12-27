@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ANCHOR_SIZE, SLAB_DEPTH, TABLE_ANCHORS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from '../config.js';
 import { buildSlabGeometry } from '../slab-geometry.js';
 import { makeTableTexture } from './textures.js';
@@ -28,7 +32,7 @@ function attachTableFireShader(tableMaterial, tableUniforms) {
     shader.uniforms.uIsIce = tableUniforms.uIsIce;
     shader.uniforms.uTime = tableUniforms.uTime;
     shader.uniforms.uFlir = tableUniforms.uFlir;
-    shader.uniforms.uSand = tableUniforms.uSand;
+    shader.uniforms.uStone = tableUniforms.uStone;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec2 vFireUv;
@@ -39,7 +43,7 @@ function attachTableFireShader(tableMaterial, tableUniforms) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uFireMap; uniform float uIsIce; uniform float uTime;
-        uniform float uFlir; uniform float uSand;
+        uniform float uFlir; uniform float uStone;
         varying vec2 vFireUv;
         varying float vSlabTop;
         vec3 ironbow(float t) {
@@ -58,10 +62,13 @@ function attachTableFireShader(tableMaterial, tableUniforms) {
         vec4 fd = texture2D(uFireMap, clamp(vFireUv + nOff, 0.0, 1.0));
         if (uIsIce > 0.5) {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.22, 0.34), fd.b * 0.78);
+        } else if (uStone > 0.5) {
+          float grain = fgNoise(vFireUv * 170.0);
+          float seam = 1.0 - smoothstep(0.013, 0.046, abs(grain - 0.49));
+          diffuseColor.rgb *= 1.0 - seam * smoothstep(0.08, 0.62, fd.b) * 0.82;
         } else {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.03, 0.03), smoothstep(0.05, 0.8, fd.b));
         }
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.37, 0.15), 0.55 * uSand * vSlabTop);
         diffuseColor.rgb *= mix(0.38, 1.0, vSlabTop);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec4 fdR = texture2D(uFireMap, clamp(vFireUv, 0.0, 1.0));
@@ -102,6 +109,17 @@ export function createSceneStage(fireGrid, container = document.body) {
   renderer.toneMappingExposure = 1.08;
   renderer.transmissionResolutionScale = softwareRenderer ? 0.25 : 0.5;
   container.appendChild(renderer.domElement);
+
+  let composer = null;
+  let bloom = null;
+  if (renderer.extensions.has('EXT_color_buffer_float')) {
+    composer = new EffectComposer(renderer);
+    composer.setPixelRatio(softwareRenderer ? 0.65 : renderer.getPixelRatio());
+    bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.62, 0.45, 0.91);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+  }
 
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enablePan = false;
@@ -151,7 +169,7 @@ export function createSceneStage(fireGrid, container = document.body) {
     uIsIce: { value: 0.0 },
     uTime: { value: 0.0 },
     uFlir: { value: 0.0 },
-    uSand: { value: 0.0 },
+    uStone: { value: 0.0 },
   };
   const tableMaterial = new THREE.MeshPhysicalMaterial({
     map: tableTextures.oak,
@@ -213,6 +231,27 @@ export function createSceneStage(fireGrid, container = document.body) {
     scene.add(m);
   }
 
+  const islands = new Map();
+
+  function syncIslands() {
+    for (const [body, mesh] of islands) {
+      if (body.isValid()) {
+        mesh.position.copy(body.translation());
+        mesh.quaternion.copy(body.rotation());
+      } else {
+        scene.remove(mesh);
+        mesh.geometry.dispose();
+        mesh.material.dispose();
+        islands.delete(body);
+      }
+    }
+  }
+
+  function renderFrame() {
+    if (composer) composer.render();
+    else renderer.render(scene, camera);
+  }
+
   return {
     scene,
     camera,
@@ -222,15 +261,31 @@ export function createSceneStage(fireGrid, container = document.body) {
     clusterLightR,
     chimneyLight,
     syncSlab,
-    setThermalView(active) { tableUniforms.uFlir.value = Number(active); },
-    applySurface(skinKey, { rainOn = false, sandOn = false } = {}) {
+    addIsland(body, data, skin) {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+        color: TABLE_SKINS_CFG[skin].c2, emissive: 0xff5414, emissiveIntensity: skin === 'ice' ? 0 : 0.4,
+        roughness: 0.85,
+      }));
+      mesh.castShadow = true;
+      islands.set(body, mesh);
+      scene.add(mesh);
+    },
+    setThermalView(active) {
+      tableUniforms.uFlir.value = Number(active);
+      if (bloom) bloom.enabled = !active;
+    },
+    applySurface(skinKey, { rainOn = false } = {}) {
       const sc = TABLE_SKINS_CFG[skinKey];
       tableMaterial.map = tableTextures[skinKey];
-      tableMaterial.roughness = rainOn ? Math.min(0.18, sc.roughness * 0.35) : sandOn ? 0.97 : sc.roughness;
+      tableMaterial.roughness = rainOn ? Math.min(0.18, sc.roughness * 0.35) : sc.roughness;
       tableMaterial.metalness = sc.metalness;
-      tableMaterial.clearcoat = rainOn ? 1 : sandOn ? 0 : sc.clearcoat;
+      tableMaterial.clearcoat = rainOn ? 1 : sc.clearcoat;
       tableUniforms.uIsIce.value = skinKey === 'ice' ? 1 : 0;
-      tableUniforms.uSand.value = Number(sandOn);
+      tableUniforms.uStone.value = Number(skinKey === 'stone');
     },
     setShaderTime(t) {
       tableUniforms.uTime.value = t;
@@ -239,18 +294,20 @@ export function createSceneStage(fireGrid, container = document.body) {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
+      composer?.setSize(width, height);
     },
     render(shakeAmp) {
+      syncIslands();
       controls.update();
       if (shakeAmp <= 0.002) {
-        renderer.render(scene, camera);
+        renderFrame();
         return 0;
       }
       unshakenPosition.copy(camera.position);
       camera.position.x += (Math.random() - 0.5) * shakeAmp;
       camera.position.y += (Math.random() - 0.5) * shakeAmp;
       camera.position.z += (Math.random() - 0.5) * shakeAmp;
-      renderer.render(scene, camera);
+      renderFrame();
       camera.position.copy(unshakenPosition);
       camera.updateMatrixWorld();
       return shakeAmp * 0.88;

@@ -11,6 +11,7 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 .btn-pill.wind.active { background: #0d9488; border-color: #5eead4; }
 .btn-pill.sand.active { background: #ca8a04; border-color: #fde047; }
 .btn-pill.flir.active { background: #8843b0; border-color: #e9b5ff; }
+.btn-pill:disabled { opacity: 0.45; cursor: default; }
 .pool-bar { display: flex; gap: 4px; flex-wrap: wrap; }
 .die-btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; padding: 5px 9px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; gap: 4px; }
 .die-btn .badge { background: #22c55e; color: #052e16; font-size: 0.7rem; padding: 1px 5px; border-radius: 999px; font-weight: 800; }

@@ -31,7 +31,7 @@ test('addDieToPool and removeDieFromPool stay immutable and respect bounds', () 
 });
 
 test('applyPreset returns fresh copies for all known presets and null otherwise', () => {
-  assert.deepEqual(Object.keys(POOL_PRESETS), ['k20', 'k12', '2k6', 'k100', 'mix3', 'rpg']);
+  assert.deepEqual(Object.keys(POOL_PRESETS), ['k20', 'k12', '2k6', 'k100', 'mix3', 'sand-demo', 'rpg']);
   for (const name of Object.keys(POOL_PRESETS)) {
     const first = applyPreset(name);
     const second = applyPreset(name);

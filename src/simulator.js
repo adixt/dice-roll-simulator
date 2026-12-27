@@ -16,17 +16,22 @@ import { createAllTemplates, DICE_TYPES, readDie } from './dice.js';
 import { FireGrid } from './fire-grid.js';
 import { attachPointerController } from './input/pointer-controller.js';
 import { createEffectsManager } from './render/effects.js';
+import { createSandView } from './render/sand-view.js';
 import { createSceneStage } from './render/scene-setup.js';
 import { makeFacePBR } from './render/textures.js';
 import { recordRoll, summarizeRoll } from './roll-result.js';
+import { SandGrid } from './sand-grid.js';
+import { demoRingDistance } from './slab-topology.js';
 import { createHudController } from './ui/hud-controller.js';
 
 export async function createSimulator({ doc = document, win = window } = {}) {
   await initArenaPhysics();
   const fireGrid = new FireGrid(FIRE_GRID_SIZE, TABLE_W, TABLE_D);
+  const sandGrid = new SandGrid(fireGrid);
   const templates = createAllTemplates();
   const stage = createSceneStage(fireGrid, doc.body);
-  const effects = createEffectsManager(stage.scene, fireGrid, stage);
+  const effects = createEffectsManager(stage.scene, fireGrid, stage, sandGrid);
+  const updateSandView = createSandView(stage.scene, sandGrid);
   const sound = createSoundEngine();
 
   let currentSkin = 'oak';
@@ -37,15 +42,20 @@ export async function createSimulator({ doc = document, win = window } = {}) {
   let windOn = false;
   let rainOn = false;
   let sandOn = false;
+  let ringOn = false;
   let fireCoverage = 0;
   let pool = { ...DEFAULT_POOL };
   let modifier = 0;
   let rollModifier = 0;
   let activeDice = [];
   let lostDice = 0;
+  let islands = 0;
+  let punches = 0;
+  let lastCrack = -Infinity;
   let shakeAmp = 0;
   const history = [];
   const arena = createArena(fireGrid, {
+    sandGrid,
     onImpact(body, strength, hitTable) {
       const die = activeDice.find(item => item.body === body);
       if (!die || arena.time - die.lastHit < 0.045) return;
@@ -63,11 +73,35 @@ export async function createSimulator({ doc = document, win = window } = {}) {
         effects.emitSparks(position, 14);
       }
     },
+    onSandImpact(body, strength) {
+      const die = activeDice.find(item => item.body === body);
+      if (!die || arena.time - die.lastSandHit < 0.095) return;
+      die.lastSandHit = arena.time;
+      sound.playSandCrunch(strength, rainOn);
+      effects.spawnSandSplash(body.translation(), Math.min(20, Math.floor(strength * 2)));
+    },
+    onPunch(position) {
+      punches++;
+      playCrack();
+      shakeAmp = Math.max(shakeAmp, 0.22);
+      effects.emitSparks(position, 16);
+    },
+    onDetach(body, geometry) {
+      islands++;
+      stage.addIsland(body, geometry, currentSkin);
+      playCrack();
+    },
     onLost() {
       hud.renderLostDice(++lostDice);
       sound.playAbyssDrop();
     },
   });
+
+  function playCrack() {
+    if (arena.time - lastCrack < 0.12) return;
+    sound.playSlabCrack();
+    lastCrack = arena.time;
+  }
 
   function syncAmbientAudio(windStrength = 0.5) {
     sound.updateAmbient({ fireCoverage, rainOn, windOn, windStrength });
@@ -89,14 +123,19 @@ export async function createSimulator({ doc = document, win = window } = {}) {
 
   function applyEnvironment() {
     arena.setEnvironment(currentSkin, { rain: rainOn, sand: sandOn, wind: windOn });
-    stage.applySurface(currentSkin, { rainOn, sandOn });
+    stage.applySurface(currentSkin, { rainOn });
     effects.setWeatherVisibility({ rainOn, windOn, sandOn });
+    hud.renderSurfaceStats(sandGrid.volumeFraction, islands, punches);
     syncAmbientAudio();
     updateTelemetry();
   }
 
   function resetFire() {
+    ringOn = false;
+    islands = punches = 0;
     fireGrid.reset(currentSkin);
+    sandGrid.reset();
+    arena.clearFragments();
     arena.syncSlab(true);
     stage.syncSlab();
     for (const die of activeDice) {
@@ -107,6 +146,8 @@ export async function createSimulator({ doc = document, win = window } = {}) {
       }
     }
     effects.resetFireEffects();
+    hud.renderRing(ringOn, currentSkin !== 'stone');
+    hud.renderSurfaceStats(sandGrid.volumeFraction, islands, punches);
     updateFireStats({ burnPct: 0, charPct: 0, holePct: 0, maxTempC: 22 });
     syncAmbientAudio();
   }
@@ -129,7 +170,9 @@ export async function createSimulator({ doc = document, win = window } = {}) {
       const count = pool[type] || 0;
       const tpl = templates[type];
       for (let i = 0; i < count; i++) {
-        const mk = resolveDieMaterial(currentMat, idx++);
+        const mk = currentMat === 'sand-demo' ? (type === 'K20' ? 'metal' : 'acrylic')
+          : resolveDieMaterial(currentMat, idx);
+        idx++;
         const materials = tpl.getMaterials(mk, makeFacePBR);
         const mesh = new THREE.Mesh(
           tpl.geom,
@@ -140,7 +183,8 @@ export async function createSimulator({ doc = document, win = window } = {}) {
         stage.scene.add(mesh);
 
         const body = arena.addDie(tpl.hull, mk);
-        activeDice.push({ type, tpl, mesh, body, matKey: mk, heat: 0, onFire: false, lastHit: -Infinity });
+        activeDice.push({ type, tpl, mesh, body, matKey: mk, heat: 0, onFire: false,
+          lastHit: -Infinity, lastSandHit: -Infinity });
       }
     });
     updateTelemetry();
@@ -258,6 +302,11 @@ export async function createSimulator({ doc = document, win = window } = {}) {
       applyEnvironment();
       return sandOn;
     },
+    onToggleRing() {
+      ringOn = !ringOn;
+      sound.ensureStarted();
+      return ringOn;
+    },
     onResetFire: resetFire,
     onSelectSkin(skin) {
       if (currentSkin === skin) return false;
@@ -268,6 +317,7 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     },
     onSelectMaterial(mat) {
       currentMat = mat;
+      hud.renderMaterial(currentMat);
       rebuildDice();
       rollPool();
     },
@@ -292,6 +342,15 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     onSelectPreset(presetName) {
       const preset = applyPreset(presetName);
       if (!preset) return;
+      if (presetName === 'sand-demo') {
+        currentMat = 'sand-demo';
+        sandOn = true;
+        hud.renderSand(true);
+        applyEnvironment();
+      } else if (currentMat === 'sand-demo') {
+        currentMat = 'mix';
+      }
+      hud.renderMaterial(currentMat);
       pool = preset;
       hud.renderPool(pool);
       rebuildDice();
@@ -308,6 +367,8 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     onIgnite(point) {
       if (Math.abs(point.x) > TABLE_W / 2 || Math.abs(point.z) > TABLE_D / 2) return;
       sound.ensureStarted();
+      sandGrid.expose((x, z) => Math.hypot(x - point.x, z - point.z) < 0.77, 0.23,
+        (x, z) => Math.hypot(x - point.x, z - point.z) < 1.32);
       fireGrid.igniteWorld(point.x, point.z, 0.85, 1, currentSkin === 'stone' ? 0.35 : 0);
       if (currentSkin === 'ice' && Math.random() < 0.25) {
         sound.playNoiseBurst(0.14, 'highpass', 2600, 0.16);
@@ -353,19 +414,32 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     let latestStats = null;
     while (fireElapsed >= 0.05 && fireSteps < 5) {
       pointer.updateTorch();
+      if (ringOn) {
+        if (fireGrid.surfaceHeight(0, 0) === null) {
+          ringOn = false;
+          hud.renderRing(false, true);
+        } else {
+          sandGrid.expose((x, z) => demoRingDistance(x, z) < 0.17, 0.65,
+            (x, z) => demoRingDistance(x, z) < 0.32);
+          fireGrid.heatDemoRing();
+        }
+      }
       updateDiceHeat(0.05);
-      latestStats = fireGrid.step(0.05, currentSkin, windX, rainOn, sandOn);
+      latestStats = fireGrid.step(0.05, currentSkin, windX, rainOn, sandOn, sandGrid);
+      sandGrid.step(0.05, rainOn, effects.spawnSandDrain);
       fireElapsed -= 0.05;
       fireSteps++;
     }
     if (latestStats) {
       updateFireStats(latestStats);
       stage.syncSlab();
+      hud.renderSurfaceStats(sandGrid.volumeFraction, islands, punches);
       syncAmbientAudio(windX);
       effects.updateFlames(t, activeDice, currentSkin === 'ice');
     }
 
     effects.updateParticles(dt, { rainOn, windOn, windX });
+    updateSandView(thermalView);
     shakeAmp = stage.render(shakeAmp);
   }
 

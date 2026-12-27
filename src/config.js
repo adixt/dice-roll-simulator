@@ -64,5 +64,6 @@ export const POOL_PRESETS = Object.freeze({
   '2k6': Object.freeze({ K6: 2 }),
   k100: Object.freeze({ 'K%': 1, K10: 1 }),
   mix3: Object.freeze({ K6: 1, K12: 1, K20: 1 }),
+  'sand-demo': Object.freeze({ K12: 1, K20: 1 }),
   rpg:  Object.freeze({ K4: 1, K6: 1, K8: 1, K10: 1, K12: 1, K20: 1, 'K%': 1 }),
 });

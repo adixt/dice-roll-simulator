@@ -148,6 +148,22 @@ export function createSoundEngine({
     oscillator.stop(now + 0.5);
   }
 
+  function playSlabCrack() {
+    if (muted || !audioCtx || audioCtx.state !== 'running') return;
+    playNoiseBurst(0.075, 'bandpass', 1250, 0.19);
+    const now = audioCtx.currentTime;
+    const oscillator = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    oscillator.type = 'triangle';
+    oscillator.frequency.setValueAtTime(175 + random() * 60, now);
+    oscillator.frequency.exponentialRampToValueAtTime(38, now + 0.13);
+    gain.gain.setValueAtTime(0.19, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    oscillator.connect(gain).connect(audioCtx.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.18);
+  }
+
   return {
     ensureStarted,
     isMuted: () => muted,
@@ -156,6 +172,10 @@ export function createSoundEngine({
     updateAmbient,
     playNoiseBurst,
     playImpact,
+    playSandCrunch(strength, rainOn) {
+      playNoiseBurst(0.065, 'bandpass', (rainOn ? 1250 : 2800) + random() * 900, Math.min(0.25, strength * 0.033));
+    },
     playAbyssDrop,
+    playSlabCrack,
   };
 }

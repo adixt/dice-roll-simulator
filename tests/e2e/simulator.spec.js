@@ -223,3 +223,32 @@ test('thermal view exposes heat, a held torch opens the ice and renewal closes i
   await thermal.click();
   await expect(thermal).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('the sand demo uses both materials and a burned ring drains sand into the abyss', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('#loading')).toBeHidden();
+  const demo = page.getByRole('button', { name: 'Próba piasku' });
+  const volume = page.locator('#stSand');
+  const islands = page.locator('#stIslands');
+
+  await demo.click();
+  await expect(demo).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#togSand')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#telMass')).toHaveText('1.20–4.30');
+  await expect(volume).toHaveText('100%');
+
+  await page.getByRole('button', { name: 'Wyczyść', exact: true }).click();
+  await page.getByRole('button', { name: 'Filc', exact: true }).click();
+  const ring = page.getByRole('button', { name: /Podpal pierścień/ });
+  await ring.click();
+  await expect(ring).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => Number(await islands.textContent())).toBeGreaterThan(0);
+  await expect.poll(async () => parseInt(await volume.textContent(), 10)).toBeLessThan(98);
+  await expect(ring).toHaveAttribute('aria-pressed', 'false');
+
+  await page.getByRole('button', { name: /Odnów stół/ }).click();
+  await expect(islands).toHaveText('0');
+  await expect(page.locator('#stPunch')).toHaveText('0');
+  await expect(page.locator('#stHoles')).toHaveText('0.0%');
+  await expect(volume).toHaveText('100%');
+});

@@ -13,6 +13,9 @@ export function createHudController(doc, win, handlers) {
   const holeStat = doc.getElementById('stHoles');
   const tempStat = doc.getElementById('stTemp');
   const lostStat = doc.getElementById('stLost');
+  const islandStat = doc.getElementById('stIslands');
+  const sandStat = doc.getElementById('stSand');
+  const punchStat = doc.getElementById('stPunch');
   const telMass = doc.getElementById('telMass');
   const telRest = doc.getElementById('telRest');
   const telFric = doc.getElementById('telFric');
@@ -65,6 +68,11 @@ export function createHudController(doc, win, handlers) {
     muteBtn.textContent = muted ? '🔇' : '🔊';
   }
 
+  function renderToggle(button, active) {
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+  }
+
   for (const [id, handler] of [
     ['btnTorch', handlers.onToggleTorch],
     ['btnFlamingRoll', handlers.onToggleFlamingRoll],
@@ -72,12 +80,11 @@ export function createHudController(doc, win, handlers) {
     ['togWind', handlers.onToggleWind],
     ['togRain', handlers.onToggleRain],
     ['togSand', handlers.onToggleSand],
+    ['btnRing', handlers.onToggleRing],
   ]) {
     const button = doc.getElementById(id);
     button.addEventListener('click', () => {
-      const active = handler();
-      button.classList.toggle('active', active);
-      button.setAttribute('aria-pressed', String(active));
+      renderToggle(button, handler());
     });
   }
 
@@ -92,8 +99,6 @@ export function createHudController(doc, win, handlers) {
 
   const matButtons = doc.querySelectorAll('#matBtns button');
   matButtons.forEach(button => button.addEventListener('click', () => {
-    matButtons.forEach(x => x.classList.remove('active'));
-    button.classList.add('active');
     handlers.onSelectMaterial(button.dataset.mat);
   }));
 
@@ -132,6 +137,21 @@ export function createHudController(doc, win, handlers) {
     renderModifier,
     renderFireStats,
     renderLostDice(count) { lostStat.textContent = String(count); },
+    renderSurfaceStats(volume, islands, punches) {
+      sandStat.textContent = `${Math.min(100, Math.round(volume * 100))}%`;
+      islandStat.textContent = String(islands);
+      punchStat.textContent = String(punches);
+    },
+    renderSand(active) { renderToggle(doc.getElementById('togSand'), active); },
+    renderRing(active, available) {
+      const button = doc.getElementById('btnRing');
+      renderToggle(button, active);
+      button.disabled = !available;
+    },
+    renderMaterial(material) {
+      matButtons.forEach(button => button.classList.toggle('active', button.dataset.mat === material));
+      renderToggle(doc.querySelector('[data-preset="sand-demo"]'), material === 'sand-demo');
+    },
     renderTelemetry,
     renderMute,
   };
