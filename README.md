@@ -4,9 +4,9 @@ Ogień rozprzestrzenia się po blacie, a kości mogą się nagrzewać i przenosi
 
 ## Nowości względem v6
 
-- **FireGrid 64×64** wykorzystuje `DataTexture` i obejmuje dyfuzja ciepła, adwekcja z wiatrem, spalanie paliwa, nieodwracalne zwęglanie (Dąb/Filc) i topnienie Lodu w kałuże
-- **Renderowanie** obejmuje `onBeforeCompile` na blacie (żar w skali ciała doskonale czarnego + zwęglenie), 260 instancji płomieni FBM (`InstancedMesh`) wyginanych przez wiatr oraz 2 dynamiczne klastry światła `PointLight`
-- Palące się kości roznoszą ogień, Metal rozgrzewa się do czerwoności, Obsydian krzesa iskry, Nat 20 wybucha ognistym kręgiem; w pasku **🔥 Pochodnia**, **☄️ Płonący rzut**, **🧹 Odnów stół** oraz łączone żywioły
+- **FireGrid 64×64** symuluje rozchodzenie się ciepła, wpływ wiatru i spalanie paliwa. Dąb i filc się zwęglają, a lód topnieje. `DataTexture` przekazuje stan blatu do shadera
+- Shader blatu pokazuje żar i ślady ognia. Wiatr wygina do 260 instancji płomieni, a dwa światła punktowe podążają za aktywnymi obszarami ognia
+- Palące się kości roznoszą ogień, metal rozgrzewa się do czerwoności, obsydian krzesze iskry, a naturalna `20` na K20 zapala ognisty krąg
 
 Pochodnia jest domyślnie włączona. Przeciągnij po stole, aby go podpalić, lub użyj `Shift` z przeciągnięciem przy wyłączonej Pochodni. Włącz **Płonący rzut**, aby rozgrzać kości przed kolejnym rzutem. **Odnów stół** czyści żar, zwęglenie, ślady topnienia i temperaturę kości. Wiatr, deszcz i piasek można włączać niezależnie.
 
