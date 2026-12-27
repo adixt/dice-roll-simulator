@@ -115,6 +115,7 @@ test('the materials panel and roll controls stay usable on a narrow viewport', a
 
 test('pool controls cap at 12, materials update telemetry, mute toggles and keyboard rolls work', async ({ page }) => {
   await openSimulator(page);
+  await page.getByRole('button', { name: 'Kamień', exact: true }).click();
 
   const k6Btn = page.locator('.die-btn[data-type="K6"]');
   await k6Btn.click();
