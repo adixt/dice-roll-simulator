@@ -1,22 +1,21 @@
-# Rzut Kością 3D — Wersja 4 (modyfikator i historia)
+# Rzut Kością 3D — Wersja 5 (Skórki Stołu i Materiały PBR)
 
-Symulator z pełnym zestawem 7 kości RPG (`K4, K6, K8, K10, K12, K20, K%`).
+Symulator kości RPG z materiałami PBR i zróżnicowaną fizyką zderzeń. Domyślna pula to `1×K6 + 1×K12 + 1×K20`.
 
-## Zmiany względem v3
+## Nowości względem v4
 
-- Start z pulą `1×K20 + 1×K12`
-- Modyfikator `+` lub `−` ustawiany przed rzutem i uwzględniany w wyniku oraz w historii, również dla K100
-- Zwijany panel z historią ostatnich 10 rzutów
-- Poprawione rozmieszczenie oznaczeń przy wierzchołkach K4
+- Cztery skórki stołu (filc, dąb, kamień i lód) z własną teksturą, tarciem, odbiciem i brzmieniem uderzeń
+- Pięć materiałów kości (akryl, metal, żywica, guma i obsydian) oraz tryb **Mix**. Metal jest ok. 3,6 razy cięższy od akrylu, a mocne uderzenia wywołują iskry i wstrząs kamery
+- Kliknięcie kości ją pstryka, a **Wstrząśnij** lub klawisz `W` podrzuca całą pulę
+- Telemetria pokazuje masę kości oraz ich odbicie i tarcie przy kontakcie ze stołem. Dla różnych materiałów pokazuje zakresy
 
 ## Funkcje
 
-- Pula do 12 kości. Lewy przycisk myszy dodaje kość, prawy ją odejmuje
+- Pula do 12 kości (`K4`, `K6`, `K8`, `K10`, `K12`, `K20`, `K%`). Lewy przycisk myszy dodaje kość, prawy ją odejmuje
 - Szybkie presety `1×K20`, `1×K12`, `2×K6`, `K100` i `Zestaw RPG`
 - Rzut przyciskiem, spacją lub przeciągnięciem
-- Fizyka `cannon-es` z zamkniętą areną oraz oznaczenia krytyka dla naturalnej `20` i pecha dla naturalnej `1` na K20
-- K12 z 12 płaskimi pięciokątnymi ściankami. Wartości na przeciwległych ściankach sumują się do 13
-- K100 z pary `K%` i `K10` oznaczonej od `0` do `9`, z regułą `00 + 0 = 100`
+- Modyfikator dodatni lub ujemny, zwijana historia 10 rzutów oraz oznaczenia krytyka i pecha na K20
+- K12 z płaskimi pięciokątnymi ściankami i K100 z regułą `00 + 0 = 100`
 
 ## Uruchomienie lokalne
 

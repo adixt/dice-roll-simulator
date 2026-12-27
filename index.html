@@ -3,34 +3,45 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Rzut Kością 3D — v4 Demo z Modyfikatorem</title>
+<title>Rzut Kością 3D — v5 Skórki Stołu i Materiały PBR</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #0c1612; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #f4f7f5; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #090d10; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: #f4f7f5; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-  .hud-top { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; background: rgba(10, 20, 16, 0.82); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.12); padding: 8px 14px; border-radius: 18px; z-index: 10; max-width: 96vw; }
-  .result-pill { font-size: 1.05rem; font-weight: 800; padding: 4px 12px; color: #ffe082; min-width: 150px; text-align: center; }
-  .result-pill.crit { color: #4ade80; text-shadow: 0 0 12px rgba(74,222,128,0.7); }
-  .result-pill.fumble { color: #f87171; text-shadow: 0 0 12px rgba(248,113,113,0.7); }
-  .pool-bar { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
-  .die-btn { position: relative; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; padding: 5px 10px; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 0.82rem; display: flex; align-items: center; gap: 5px; }
-  .die-btn:hover { background: rgba(255,255,255,0.18); }
-  .die-btn .badge { background: #22c55e; color: #052e16; font-size: 0.72rem; padding: 1px 5px; border-radius: 999px; font-weight: 800; }
-  .btn-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #e5e7eb; padding: 5px 9px; border-radius: 8px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
-  .btn-mini:hover { background: rgba(34,197,94,0.3); border-color: #4ade80; }
-  .mod-box { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.06); padding: 3px 8px; border-radius: 10px; font-size: 0.8rem; font-weight: 700; }
-  .hud-bottom { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 10; }
-  .presets { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-  .btn-roll { background: linear-gradient(135deg, #22c55e, #15803d); border: none; color: #fff; font-size: 1rem; font-weight: 800; padding: 12px 32px; border-radius: 999px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
-  .btn-roll:active { transform: scale(0.96); }
-  .hint { font-size: 0.73rem; opacity: 0.72; text-shadow: 0 1px 4px #000; }
-  .history { position: fixed; right: 14px; top: 84px; width: 220px; max-height: 55vh; overflow-y: auto; background: rgba(10, 20, 16, 0.8); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 10px 12px; z-index: 10; font-size: 0.78rem; transition: transform 0.2s, opacity 0.2s; }
-  .history.collapsed { transform: translateX(260px); opacity: 0; pointer-events: none; }
-  .history h4 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; opacity: 0.7; margin-bottom: 6px; }
-  .history ul { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .hud-top { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 7px; background: rgba(12, 18, 22, 0.84); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.12); padding: 8px 14px; border-radius: 16px; z-index: 11; width: max-content; max-width: 96vw; }
+  .pool-bar { display: flex; gap: 4px; flex-wrap: wrap; }
+  .die-btn { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; padding: 5px 9px; border-radius: 9px; cursor: pointer; font-weight: 700; font-size: 0.8rem; display: flex; align-items: center; gap: 4px; }
+  .die-btn .badge { background: #22c55e; color: #052e16; font-size: 0.7rem; padding: 1px 5px; border-radius: 999px; font-weight: 800; }
+  .result-pill { font-size: 1rem; font-weight: 800; color: #ffe082; padding: 0 10px; min-width: 135px; text-align: center; }
+  .result-pill.crit { color: #4ade80; }
+  .result-pill.fumble { color: #f87171; }
+  .btn-mini { background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #e5e7eb; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 0.78rem; font-weight: 600; }
+  .btn-mini.active, .btn-mini:hover { background: rgba(56, 189, 248, 0.25); border-color: #38bdf8; color: #fff; }
+  .mod-box { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; font-weight: 700; }
+  .history { position: absolute; top: calc(100% + 8px); right: 0; width: 220px; max-height: 50vh; overflow-y: auto; background: rgba(12, 18, 22, 0.94); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 10px 12px; font-size: 0.78rem; transition: transform 0.2s, opacity 0.2s; }
+  .history.collapsed { transform: translateX(24px); opacity: 0; pointer-events: none; }
+  .history h4 { font-size: 0.72rem; color: #94a3b8; margin-bottom: 6px; }
+  .history ul { list-style: none; display: grid; gap: 5px; }
   .history li { background: rgba(255,255,255,0.06); border-radius: 7px; padding: 5px 7px; }
-  .history .h-top { display: flex; justify-content: space-between; font-weight: 700; color: #ffe082; }
-  .history .h-sub { font-size: 0.72rem; opacity: 0.75; margin-top: 2px; }
+  .history .h-top { display: flex; justify-content: space-between; gap: 8px; font-weight: 700; color: #ffe082; }
+  .history .h-sub { margin-top: 2px; color: #e5e7eb; }
+  .panel { position: fixed; left: 14px; top: 76px; width: 252px; background: rgba(12, 18, 22, 0.86); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 12px; z-index: 10; font-size: 0.8rem; display: flex; flex-direction: column; gap: 10px; }
+  .panel h4 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 4px; }
+  .grid-btns { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .telemetry { background: rgba(255,255,255,0.05); border-radius: 10px; padding: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; text-align: center; }
+  .telemetry span { display: block; font-size: 0.68rem; color: #94a3b8; }
+  .telemetry strong { font-size: 0.88rem; color: #38bdf8; }
+  .hud-bottom { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 7px; z-index: 10; width: max-content; max-width: 96vw; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .btn-roll { background: linear-gradient(135deg, #0ea5e9, #2563eb); border: none; color: #fff; font-size: 0.96rem; font-weight: 800; padding: 11px 28px; border-radius: 999px; cursor: pointer; box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  .btn-shake { background: rgba(245, 158, 11, 0.22); border: 1px solid #f59e0b; color: #fde68a; font-size: 0.9rem; font-weight: 700; padding: 10px 18px; border-radius: 999px; cursor: pointer; }
+  .hint { font-size: 0.72rem; opacity: 0.75; text-shadow: 0 1px 4px #000; text-align: center; }
+  @media (max-width: 720px) {
+    .lower-ui { position: fixed; bottom: 10px; inset-inline: 4vw; display: grid; gap: 8px; z-index: 10; pointer-events: none; }
+    .panel, .hud-bottom { position: static; width: auto; transform: none; pointer-events: auto; }
+    .panel { max-height: 32vh; overflow-y: auto; }
+    .history { max-height: 28vh; }
+  }
 </style>
 </head>
 <body>
@@ -45,26 +56,65 @@
   <button class="btn-mini" id="btnClear">Wyczyść</button>
   <button class="btn-mini" id="btnHistToggle" aria-controls="historyBox" aria-expanded="false">📜 Historia</button>
   <button class="btn-mini" id="btnMute">🔊</button>
-</div>
-<div class="history collapsed" id="historyBox" inert>
-  <h4>Historia (ostatnie 10)</h4>
-  <ul id="historyList"></ul>
-</div>
-<div class="hud-bottom">
-  <div class="presets">
-    <button class="btn-mini" data-preset="k20">1×K20</button>
-    <button class="btn-mini" data-preset="k12">1×K12</button>
-    <button class="btn-mini" data-preset="2k6">2×K6</button>
-    <button class="btn-mini" data-preset="k100">K100</button>
-    <button class="btn-mini" data-preset="rpg">Zestaw RPG</button>
+  <div class="history collapsed" id="historyBox" inert>
+    <h4>Historia (ostatnie 10)</h4>
+    <ul id="historyList"></ul>
   </div>
-  <button class="btn-roll" id="btnRoll">🎲 RZUĆ PULĄ</button>
-  <div class="hint">Klik dodaje kość, PPM odejmuje (maks. 12) • Spacja lub przeciągnij, aby rzucić</div>
+</div>
+
+<div class="lower-ui">
+  <div class="panel">
+    <div>
+      <h4>Skórka Stołu</h4>
+      <div class="grid-btns" id="skinBtns">
+        <button class="btn-mini active" data-skin="felt">Filc</button>
+        <button class="btn-mini" data-skin="oak">Dąb</button>
+        <button class="btn-mini" data-skin="stone">Kamień</button>
+        <button class="btn-mini" data-skin="ice">Lód</button>
+      </div>
+    </div>
+    <div>
+      <h4>Materiał Kości (PBR)</h4>
+      <div class="grid-btns" id="matBtns">
+        <button class="btn-mini active" data-mat="acrylic">Akryl</button>
+        <button class="btn-mini" data-mat="metal">Metal (3.6×)</button>
+        <button class="btn-mini" data-mat="resin">Żywica</button>
+        <button class="btn-mini" data-mat="rubber">Guma</button>
+        <button class="btn-mini" data-mat="obsidian">Obsydian</button>
+        <button class="btn-mini" data-mat="mix">Mix (Zderzenia)</button>
+      </div>
+    </div>
+    <div>
+      <h4>Telemetria Fizyki</h4>
+      <div class="telemetry">
+        <div><span>Masa</span><strong id="telMass">—</strong></div>
+        <div><span>Odbicie</span><strong id="telRest">—</strong></div>
+        <div><span>Tarcie</span><strong id="telFric">—</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="actions">
+      <button class="btn-mini" data-preset="k20">1×K20</button>
+      <button class="btn-mini" data-preset="k12">1×K12</button>
+      <button class="btn-mini" data-preset="2k6">2×K6</button>
+      <button class="btn-mini" data-preset="k100">K100</button>
+      <button class="btn-mini" data-preset="rpg">Zestaw RPG</button>
+    </div>
+    <div class="actions">
+      <button class="btn-roll" id="btnRoll">🎲 RZUĆ (Spacja)</button>
+      <button class="btn-shake" id="btnShake">📳 Wstrząśnij (W)</button>
+    </div>
+    <div class="hint">Kliknij dowolną kość, aby ją pstryknąć • LPM/PPM na pasku zmienia pulę • Przeciągnij po stole, aby rzucić</div>
+  </div>
 </div>
 
 <script type="module">
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
+
 
 const DICE_TYPES = ['K4', 'K6', 'K8', 'K10', 'K12', 'K20', 'K%'];
 const DICE_COLORS = {
@@ -76,163 +126,6 @@ const DICE_COLORS = {
   K20: { bg: '#991b1b', fg: '#fef3c7', accent: '#fbbf24' },
   'K%':{ bg: '#1f2937', fg: '#e5e7eb', accent: '#9ca3af' },
 };
-const K10_LABELS = ['0','1','2','3','4','5','6','7','8','9'];
-const K10_ZERO_BASED = true;
-
-let audioCtx = null, muted = false;
-function ensureAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-}
-function playHitSound(strength) {
-  if (muted) return;
-  ensureAudio();
-  const v = Math.min(1, Math.max(0.04, strength / 12));
-  const now = audioCtx.currentTime;
-  const osc = audioCtx.createOscillator();
-  const g = audioCtx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(170 + Math.random() * 110 + v * 100, now);
-  osc.frequency.exponentialRampToValueAtTime(55, now + 0.065);
-  g.gain.setValueAtTime(v * 0.3, now);
-  g.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-  osc.connect(g).connect(audioCtx.destination);
-  osc.start(now); osc.stop(now + 0.08);
-}
-
-// --- Scene ---
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0b1510);
-const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
-camera.position.set(0, 14.5, 7.2);
-camera.lookAt(0, 0, 0);
-
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-document.body.appendChild(renderer.domElement);
-
-scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.35);
-dirLight.position.set(6, 16, 7);
-dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(2048, 2048);
-const sd = 10;
-dirLight.shadow.camera.left = -sd; dirLight.shadow.camera.right = sd;
-dirLight.shadow.camera.top = sd; dirLight.shadow.camera.bottom = -sd;
-dirLight.shadow.bias = -0.0005;
-scene.add(dirLight);
-
-function createFeltTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 512;
-  const ctx = c.getContext('2d');
-  const grad = ctx.createRadialGradient(256, 256, 30, 256, 256, 360);
-  grad.addColorStop(0, '#16653d'); grad.addColorStop(1, '#0c3d24');
-  ctx.fillStyle = grad; ctx.fillRect(0, 0, 512, 512);
-  const img = ctx.getImageData(0, 0, 512, 512);
-  for (let i = 0; i < img.data.length; i += 4) {
-    const n = (Math.random() - 0.5) * 18;
-    img.data[i] += n; img.data[i+1] += n; img.data[i+2] += n;
-  }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
-  return t;
-}
-
-const TABLE_W = 13, TABLE_D = 8.8;
-const tableMesh = new THREE.Mesh(
-  new THREE.BoxGeometry(TABLE_W, 0.4, TABLE_D),
-  new THREE.MeshStandardMaterial({ map: createFeltTexture(), roughness: 0.92 })
-);
-tableMesh.position.y = -0.2; tableMesh.receiveShadow = true;
-scene.add(tableMesh);
-
-const woodMat = new THREE.MeshStandardMaterial({ color: 0x4b2a16, roughness: 0.55 });
-const railH = 0.8, railT = 0.48;
-[
-  [TABLE_W + railT*2, railH, railT, 0, railH/2 - 0.1, -TABLE_D/2 - railT/2],
-  [TABLE_W + railT*2, railH, railT, 0, railH/2 - 0.1,  TABLE_D/2 + railT/2],
-  [railT, railH, TABLE_D, -TABLE_W/2 - railT/2, railH/2 - 0.1, 0],
-  [railT, railH, TABLE_D,  TABLE_W/2 + railT/2, railH/2 - 0.1, 0],
-].forEach(([w, h, d, x, y, z]) => {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), woodMat);
-  m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
-  scene.add(m);
-});
-
-// --- Texture Helpers ---
-function makeLabelMaterial(label, palette, shape = 'poly', fontSize = 112) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const ctx = c.getContext('2d');
-  const b = document.createElement('canvas'); b.width = b.height = 256;
-  const bctx = b.getContext('2d');
-
-  ctx.fillStyle = palette.bg; ctx.fillRect(0, 0, 256, 256);
-  bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, 256, 256);
-
-  if (shape === 'pent') {
-    ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
-      const x = 128 + Math.cos(a) * 108, y = 128 + Math.sin(a) * 108;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath();
-    ctx.strokeStyle = palette.accent; ctx.lineWidth = 4; ctx.globalAlpha = 0.45; ctx.stroke();
-    ctx.globalAlpha = 1;
-  }
-
-  const drawText = (target, color) => {
-    target.fillStyle = color;
-    target.font = `900 ${fontSize}px system-ui, sans-serif`;
-    target.textAlign = 'center';
-    target.textBaseline = 'middle';
-    target.fillText(label, 128, 134);
-    if (label === '6' || label === '9') {
-      target.fillRect(100, 184, 56, 8);
-    }
-  };
-  drawText(ctx, palette.fg);
-  drawText(bctx, '#202020');
-
-  return new THREE.MeshStandardMaterial({
-    map: new THREE.CanvasTexture(c),
-    bumpMap: new THREE.CanvasTexture(b),
-    bumpScale: 0.035,
-    roughness: 0.3,
-    metalness: 0.08
-  });
-}
-
-function makeK4FaceMaterial(cornerLabels, palette) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const ctx = c.getContext('2d');
-  const b = document.createElement('canvas'); b.width = b.height = 256;
-  const bctx = b.getContext('2d');
-  ctx.fillStyle = palette.bg; ctx.fillRect(0, 0, 256, 256);
-  bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, 256, 256);
-  const pts = [[128, 34], [216, 188], [40, 188]];
-  pts.forEach(([x, y], i) => {
-    const ang = Math.atan2(128 - y, 128 - x) - Math.PI / 2;
-    for (const [t, col] of [[ctx, palette.fg], [bctx, '#202020']]) {
-      t.save(); t.translate(x, y); t.rotate(ang);
-      t.fillStyle = col; t.font = '900 54px system-ui, sans-serif';
-      t.textAlign = 'center'; t.textBaseline = 'middle';
-      t.fillText(String(cornerLabels[i]), 0, 22);
-      t.restore();
-    }
-  });
-  return new THREE.MeshStandardMaterial({
-    map: new THREE.CanvasTexture(c),
-    bumpMap: new THREE.CanvasTexture(b),
-    bumpScale: 0.03,
-    roughness: 0.3,
-    metalness: 0.08
-  });
-}
 
 const PIP_LAYOUT = {
   1: [[0.5, 0.5]],
@@ -242,59 +135,158 @@ const PIP_LAYOUT = {
   5: [[0.26, 0.26], [0.74, 0.26], [0.5, 0.5], [0.26, 0.74], [0.74, 0.74]],
   6: [[0.28, 0.24], [0.72, 0.24], [0.28, 0.5], [0.72, 0.5], [0.28, 0.76], [0.72, 0.76]],
 };
-function makeK6Materials() {
-  return [2, 5, 1, 6, 3, 4].map((val) => {
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const ctx = c.getContext('2d');
-    const b = document.createElement('canvas'); b.width = b.height = 256;
-    const bctx = b.getContext('2d');
-    ctx.fillStyle = '#f6f1e3'; ctx.fillRect(0, 0, 256, 256);
-    bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, 256, 256);
-    for (const [px, py] of PIP_LAYOUT[val]) {
+
+const DICE_MATERIALS_CFG = {
+  acrylic:  { name: 'Akryl',    mass: 1.2, restitution: 0.38, friction: 0.36, metalness: 0.05, roughness: 0.22, clearcoat: 0.7,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
+  metal:    { name: 'Metal',    mass: 4.3, restitution: 0.24, friction: 0.30, metalness: 0.92, roughness: 0.22, clearcoat: 0.3,  transmission: 0.0,  tint: '#d4af37', emissive: 0x000000, emissiveIntensity: 0 },
+  resin:    { name: 'Żywica',   mass: 1.0, restitution: 0.42, friction: 0.34, metalness: 0.02, roughness: 0.12, clearcoat: 1.0,  transmission: 0.35, tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
+  rubber:   { name: 'Guma',     mass: 0.85,restitution: 0.85, friction: 0.78, metalness: 0.0,  roughness: 0.82, clearcoat: 0.0,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
+  obsidian: { name: 'Obsydian', mass: 2.2, restitution: 0.32, friction: 0.26, metalness: 0.25, roughness: 0.14, clearcoat: 0.95, transmission: 0.0,  tint: '#121016', emissive: 0xff5500, emissiveIntensity: 0.65 },
+};
+const MAT_KEYS = ['acrylic', 'metal', 'resin', 'rubber', 'obsidian'];
+
+const TABLE_SKINS_CFG = {
+  felt:  { name: 'Filc',   friction: 0.62, restitution: 0.22, roughness: 0.94, metalness: 0.02, clearcoat: 0.0,  c1: '#16653d', c2: '#0b3a22', noise: 20, pitch: 125 },
+  oak:   { name: 'Dąb',    friction: 0.38, restitution: 0.38, roughness: 0.52, metalness: 0.05, clearcoat: 0.25, c1: '#6e4223', c2: '#422411', noise: 12, pitch: 210 },
+  stone: { name: 'Kamień', friction: 0.32, restitution: 0.56, roughness: 0.78, metalness: 0.08, clearcoat: 0.05, c1: '#525864', c2: '#333842', noise: 26, pitch: 330 },
+  ice:   { name: 'Lód',    friction: 0.05, restitution: 0.44, roughness: 0.10, metalness: 0.08, clearcoat: 1.0,  c1: '#9ad8f0', c2: '#4d9ec7', noise: 10, pitch: 440 },
+};
+
+function makeTableTexture(skinKey) {
+  const s = TABLE_SKINS_CFG[skinKey];
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(256, 256, 30, 256, 256, 360);
+  g.addColorStop(0, s.c1); g.addColorStop(1, s.c2);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 512);
+  if (skinKey === 'oak') {
+    ctx.strokeStyle = 'rgba(25,12,4,0.22)';
+    for (let y = 0; y < 512; y += 6) {
+      ctx.lineWidth = 1 + Math.random() * 2;
+      ctx.beginPath(); ctx.moveTo(0, y);
+      for (let x = 0; x <= 512; x += 64) ctx.lineTo(x, y + Math.sin(x * 0.02 + y * 0.05) * 4);
+      ctx.stroke();
+    }
+  } else if (skinKey === 'stone') {
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 3;
+    for (let y = 0; y < 512; y += 128) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke(); }
+    for (let x = 0; x < 512; x += 128) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke(); }
+  } else if (skinKey === 'ice') {
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < 16; i++) {
+      ctx.beginPath();
+      const x0 = Math.random()*512, y0 = Math.random()*512;
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + (Math.random()-0.5)*160, y0 + (Math.random()-0.5)*160);
+      ctx.stroke();
+    }
+  }
+  const img = ctx.getImageData(0, 0, 512, 512);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * s.noise;
+    img.data[i] += n; img.data[i+1] += n; img.data[i+2] += n;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2);
+  return t;
+}
+
+function makeFacePBR(label, basePalette, matKey, opts = {}) {
+  const mcfg = DICE_MATERIALS_CFG[matKey];
+  const bg = mcfg.tint || basePalette.bg;
+  const fg = matKey === 'obsidian' ? '#ff9d2e' : (matKey === 'metal' ? '#1c1917' : basePalette.fg);
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const ctx = c.getContext('2d');
+  const b = document.createElement('canvas'); b.width = b.height = 256;
+  const bctx = b.getContext('2d');
+  const em = matKey === 'obsidian' ? document.createElement('canvas') : null;
+  const ectx = em ? (em.width = em.height = 256, em.getContext('2d')) : null;
+
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 256);
+  bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, 256, 256);
+  if (ectx) { ectx.fillStyle = '#000000'; ectx.fillRect(0, 0, 256, 256); }
+
+  if (opts.k6Pips) {
+    for (const [px, py] of PIP_LAYOUT[opts.k6Pips]) {
       const x = px * 256, y = py * 256, r = 23;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = val === 1 ? '#b91c1c' : '#1b1b1f'; ctx.fill();
-      const bg = bctx.createRadialGradient(x, y, 2, x, y, r);
-      bg.addColorStop(0, '#000'); bg.addColorStop(1, '#fff');
-      bctx.beginPath(); bctx.arc(x, y, r, 0, Math.PI * 2); bctx.fillStyle = bg; bctx.fill();
+      ctx.fillStyle = (opts.k6Pips === 1 && matKey !== 'obsidian') ? '#b91c1c' : fg;
+      ctx.fill();
+      if (ectx) { ectx.beginPath(); ectx.arc(x, y, r, 0, Math.PI * 2); ectx.fillStyle = '#ff6a00'; ectx.fill(); }
+      const bgGrad = bctx.createRadialGradient(x, y, 2, x, y, r);
+      bgGrad.addColorStop(0, '#000'); bgGrad.addColorStop(1, '#fff');
+      bctx.beginPath(); bctx.arc(x, y, r, 0, Math.PI * 2); bctx.fillStyle = bgGrad; bctx.fill();
     }
-    return new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c), bumpMap: new THREE.CanvasTexture(b), bumpScale: 0.04, roughness: 0.28 });
+  } else if (opts.k4Corners) {
+    const pts = [[128, 34], [216, 188], [40, 188]];
+    pts.forEach(([x, y], i) => {
+      const ang = Math.atan2(128 - y, 128 - x) - Math.PI / 2;
+      const targets = [[ctx, fg], [bctx, '#202020']];
+      if (ectx) targets.push([ectx, '#ff6a00']);
+      for (const [t, col] of targets) {
+        t.save(); t.translate(x, y); t.rotate(ang);
+        t.fillStyle = col; t.font = '900 54px system-ui, sans-serif';
+        t.textAlign = 'center'; t.textBaseline = 'middle';
+        t.fillText(String(opts.k4Corners[i]), 0, 22);
+        t.restore();
+      }
+    });
+  } else {
+    if (opts.shape === 'pent') {
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i * 2 * Math.PI) / 5;
+        const x = 128 + Math.cos(a) * 108, y = 128 + Math.sin(a) * 108;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath(); ctx.strokeStyle = fg; ctx.lineWidth = 4; ctx.globalAlpha = 0.35; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    const fs = opts.fontSize || 106;
+    const targets = [[ctx, fg], [bctx, '#202020']];
+    if (ectx) targets.push([ectx, '#ff6a00']);
+    for (const [t, col] of targets) {
+      t.fillStyle = col; t.font = `900 ${fs}px system-ui, sans-serif`;
+      t.textAlign = 'center'; t.textBaseline = 'middle';
+      t.fillText(String(label), 128, 134);
+      if (String(label) === '6' || String(label) === '9') t.fillRect(100, 184, 56, 8);
+    }
+  }
+
+  return new THREE.MeshPhysicalMaterial({
+    map: new THREE.CanvasTexture(c),
+    bumpMap: new THREE.CanvasTexture(b),
+    bumpScale: 0.038,
+    emissive: new THREE.Color(mcfg.emissive),
+    emissiveMap: em ? new THREE.CanvasTexture(em) : null,
+    emissiveIntensity: mcfg.emissiveIntensity,
+    metalness: mcfg.metalness,
+    roughness: mcfg.roughness,
+    clearcoat: mcfg.clearcoat,
+    clearcoatRoughness: 0.12,
+    transmission: mcfg.transmission,
+    thickness: mcfg.transmission > 0 ? 0.9 : 0,
+    ior: 1.5,
   });
 }
 
-// --- Exact Polyhedron Builder (CCW verified for CANNON.ConvexPolyhedron) ---
-function buildPolyDie(verts, faces, labels, palette, opts = {}) {
-  const positions = [];
-  const uvs = [];
-  const materials = [];
-  const faceNormals = [];
-  const cannonFaces = [];
+function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
+  const positions = [], uvs = [], faceNormals = [], cannonFaces = [], faceMeta = [];
   const geom = new THREE.BufferGeometry();
-  const shapeHint = opts.shape || 'poly';
-  const fontSize = opts.fontSize || 110;
   let groupStart = 0;
-
   faces.forEach((fIdx, fi) => {
-    // Compute centroid and outward normal
     const center = new THREE.Vector3();
     fIdx.forEach(idx => center.add(verts[idx]));
     center.divideScalar(fIdx.length);
-
     const n = new THREE.Vector3().subVectors(verts[fIdx[1]], verts[fIdx[0]])
       .cross(new THREE.Vector3().subVectors(verts[fIdx[2]], verts[fIdx[0]])).normalize();
     let ordered = [...fIdx];
-    if (n.dot(center) < 0) {
-      n.negate();
-      ordered.reverse();
-    }
+    if (n.dot(center) < 0) { n.negate(); ordered.reverse(); }
     cannonFaces.push(ordered);
-    faceNormals.push({ n: n.clone(), label: labels[fi] });
-
-    // Local 2D basis (U, V) for clean UV projection
+    faceNormals.push({ n: n.clone(), label: String(labels[fi]) });
     const refUp = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
     const uAxis = new THREE.Vector3().crossVectors(refUp, n).normalize();
     const vAxis = new THREE.Vector3().crossVectors(n, uAxis).normalize();
-
     let maxR = 0.001;
     const localPts = ordered.map(idx => {
       const d = new THREE.Vector3().subVectors(verts[idx], center);
@@ -302,7 +294,6 @@ function buildPolyDie(verts, faces, labels, palette, opts = {}) {
       maxR = Math.max(maxR, Math.hypot(u, v));
       return [u, v];
     });
-
     const uvScale = opts.uvScale || 0.44;
     const tris = ordered.length - 2;
     for (let t = 0; t < tris; t++) {
@@ -310,7 +301,7 @@ function buildPolyDie(verts, faces, labels, palette, opts = {}) {
       for (const k of tri) {
         const v3 = verts[ordered[k]];
         positions.push(v3.x, v3.y, v3.z);
-        if (opts.k4Corners) {
+        if (opts.k4VertexVals) {
           const triUV = [[0.5, 0.87], [0.85, 0.26], [0.15, 0.26]][k];
           uvs.push(triUV[0], triUV[1]);
         } else {
@@ -321,155 +312,242 @@ function buildPolyDie(verts, faces, labels, palette, opts = {}) {
     }
     geom.addGroup(groupStart, tris * 3, fi);
     groupStart += tris * 3;
-    if (opts.k4Corners) {
-      materials.push(makeK4FaceMaterial(ordered.map(idx => opts.k4VertexVals[idx]), palette));
-    } else {
-      materials.push(makeLabelMaterial(String(labels[fi]), palette, shapeHint, fontSize));
-    }
+    faceMeta.push(opts.k4VertexVals ? { k4Corners: ordered.map(idx => opts.k4VertexVals[idx]) } : { label: labels[fi], shape: opts.shape, fontSize: opts.fontSize });
   });
-
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.computeVertexNormals();
-
-  const cannonVerts = verts.map(v => new CANNON.Vec3(v.x, v.y, v.z));
-  const shape = new CANNON.ConvexPolyhedron({ vertices: cannonVerts, faces: cannonFaces });
-  return { geom, materials, shape, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null };
+  const shape = new CANNON.ConvexPolyhedron({ vertices: verts.map(v => new CANNON.Vec3(v.x, v.y, v.z)), faces: cannonFaces });
+  const matCache = {};
+  function getMaterials(matKey) {
+    if (!matCache[matKey]) matCache[matKey] = faceMeta.map(fm => makeFacePBR(fm.label, DICE_COLORS[type], matKey, fm));
+    return matCache[matKey];
+  }
+  return { geom, shape, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null, getMaterials };
 }
 
-function createAllDiceTemplates() {
+function createAllTemplates() {
   const T = {};
-
-  // K4
   const r4 = 0.88;
-  const v4 = [
-    new THREE.Vector3( 1, 1, 1), new THREE.Vector3( 1,-1,-1),
-    new THREE.Vector3(-1, 1,-1), new THREE.Vector3(-1,-1, 1)
-  ].map(v => v.normalize().multiplyScalar(r4));
-  T.K4 = buildPolyDie(v4, [[0,1,2],[0,3,1],[0,2,3],[1,3,2]], [4,3,2,1], DICE_COLORS.K4, { k4Corners: true, k4VertexVals: [1,2,3,4] });
+  const v4 = [new THREE.Vector3(1,1,1), new THREE.Vector3(1,-1,-1), new THREE.Vector3(-1,1,-1), new THREE.Vector3(-1,-1,1)].map(v => v.normalize().multiplyScalar(r4));
+  T.K4 = buildPolyTemplate(v4, [[0,1,2],[0,3,1],[0,2,3],[1,3,2]], [4,3,2,1], 'K4', { k4VertexVals: [1,2,3,4] });
 
-  // K6
   const s6 = 1.02;
+  const k6Cache = {};
   T.K6 = {
     geom: new THREE.BoxGeometry(s6, s6, s6),
-    materials: makeK6Materials(),
     shape: new CANNON.Box(new CANNON.Vec3(s6/2, s6/2, s6/2)),
     faceNormals: [
       { n: new THREE.Vector3( 1,0,0), label: '2' }, { n: new THREE.Vector3(-1,0,0), label: '5' },
       { n: new THREE.Vector3(0, 1,0), label: '1' }, { n: new THREE.Vector3(0,-1,0), label: '6' },
       { n: new THREE.Vector3(0,0, 1), label: '3' }, { n: new THREE.Vector3(0,0,-1), label: '4' },
-    ]
+    ],
+    getMaterials(matKey) {
+      if (!k6Cache[matKey]) k6Cache[matKey] = [2,5,1,6,3,4].map(val => makeFacePBR(val, DICE_COLORS.K6, matKey, { k6Pips: val }));
+      return k6Cache[matKey];
+    }
   };
 
-  // K8
   const r8 = 0.88;
-  const v8 = [
-    new THREE.Vector3( 1,0,0), new THREE.Vector3(-1,0,0),
-    new THREE.Vector3(0, 1,0), new THREE.Vector3(0,-1,0),
-    new THREE.Vector3(0,0, 1), new THREE.Vector3(0,0,-1)
-  ].map(v => v.multiplyScalar(r8));
-  const f8 = [[0,2,4],[4,2,1],[1,2,5],[5,2,0],[0,4,3],[4,1,3],[1,5,3],[5,0,3]];
-  T.K8 = buildPolyDie(v8, f8, [1,3,5,7,2,4,6,8], DICE_COLORS.K8, { fontSize: 112, uvScale: 0.42 });
+  const v8 = [new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)].map(v => v.multiplyScalar(r8));
+  T.K8 = buildPolyTemplate(v8, [[0,2,4],[4,2,1],[1,2,5],[5,2,0],[0,4,3],[4,1,3],[1,5,3],[5,0,3]], [1,3,5,7,2,4,6,8], 'K8', { fontSize: 110, uvScale: 0.42 });
 
-  // K10 & K% (Exact planar pentagonal trapezohedron)
-  function buildK10(labels, palette, fontSize) {
-    const H = 0.92, R = 0.86;
-    const h = H * (1 - Math.cos(Math.PI / 5)) / (1 + Math.cos(Math.PI / 5));
+  function buildK10(labels, type, fontSize) {
+    const H = 0.92, R = 0.86, h = H * (1 - Math.cos(Math.PI/5)) / (1 + Math.cos(Math.PI/5));
     const verts = [new THREE.Vector3(0, H, 0), new THREE.Vector3(0, -H, 0)];
-    for (let i = 0; i < 5; i++) {
-      const a = (i * 2 * Math.PI) / 5;
-      verts.push(new THREE.Vector3(R * Math.cos(a), h, R * Math.sin(a)));
-    }
-    for (let i = 0; i < 5; i++) {
-      const a = ((i + 0.5) * 2 * Math.PI) / 5;
-      verts.push(new THREE.Vector3(R * Math.cos(a), -h, R * Math.sin(a)));
-    }
+    for (let i = 0; i < 5; i++) { const a = (i*2*Math.PI)/5; verts.push(new THREE.Vector3(R*Math.cos(a), h, R*Math.sin(a))); }
+    for (let i = 0; i < 5; i++) { const a = ((i+0.5)*2*Math.PI)/5; verts.push(new THREE.Vector3(R*Math.cos(a), -h, R*Math.sin(a))); }
     const faces = [];
-    for (let i = 0; i < 5; i++) {
-      const u0 = 2 + i, u1 = 2 + ((i + 1) % 5), l0 = 7 + i;
-      faces.push([0, u1, l0, u0]);
-    }
-    for (let i = 0; i < 5; i++) {
-      const l0 = 7 + i, l1 = 7 + ((i + 1) % 5), u1 = 2 + ((i + 1) % 5);
-      faces.push([1, l0, u1, l1]);
-    }
-    return buildPolyDie(verts, faces, labels, palette, { fontSize, uvScale: 0.44 });
+    for (let i = 0; i < 5; i++) faces.push([0, 2+((i+1)%5), 7+i, 2+i]);
+    for (let i = 0; i < 5; i++) faces.push([1, 7+i, 2+((i+1)%5), 7+((i+1)%5)]);
+    return buildPolyTemplate(verts, faces, labels, type, { fontSize, uvScale: 0.44 });
   }
-  T.K10 = buildK10(K10_LABELS, DICE_COLORS.K10, 108);
-  T['K%'] = buildK10(['00','10','20','30','40','50','60','70','80','90'], DICE_COLORS['K%'], 92);
+  T.K10 = buildK10(['0','1','2','3','4','5','6','7','8','9'], 'K10', 106);
+  T['K%'] = buildK10(['00','10','20','30','40','50','60','70','80','90'], 'K%', 90);
 
-  // K12 (Exact dual of icosahedron — 12 strictly planar pentagons, opposite faces sum to 13)
   const phi = (1 + Math.sqrt(5)) / 2, invPhi = 1 / phi, r12 = 0.52;
   const v12 = [];
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) v12.push(new THREE.Vector3(sx, sy, sz));
-  for (const s1 of [-1, 1]) for (const s2 of [-1, 1]) {
-    v12.push(new THREE.Vector3(0, s1 * phi, s2 * invPhi));
-    v12.push(new THREE.Vector3(s2 * invPhi, 0, s1 * phi));
-    v12.push(new THREE.Vector3(s1 * phi, s2 * invPhi, 0));
+  for (const sx of [-1,1]) for (const sy of [-1,1]) for (const sz of [-1,1]) v12.push(new THREE.Vector3(sx,sy,sz));
+  for (const s1 of [-1,1]) for (const s2 of [-1,1]) {
+    v12.push(new THREE.Vector3(0, s1*phi, s2*invPhi));
+    v12.push(new THREE.Vector3(s2*invPhi, 0, s1*phi));
+    v12.push(new THREE.Vector3(s1*phi, s2*invPhi, 0));
   }
   v12.forEach(v => v.multiplyScalar(r12));
-
-  const n12Pairs = [
-    new THREE.Vector3(0, 1, phi), new THREE.Vector3(0, -1, phi),
-    new THREE.Vector3(phi, 0, 1), new THREE.Vector3(-phi, 0, 1),
-    new THREE.Vector3(1, phi, 0), new THREE.Vector3(-1, phi, 0)
-  ];
+  const n12Pairs = [new THREE.Vector3(0,1,phi),new THREE.Vector3(0,-1,phi),new THREE.Vector3(phi,0,1),new THREE.Vector3(-phi,0,1),new THREE.Vector3(1,phi,0),new THREE.Vector3(-1,phi,0)];
   const f12 = [], l12 = [];
-  n12Pairs.forEach((baseN, pi) => {
-    for (const [sign, val] of [[1, pi + 1], [-1, 12 - pi]]) {
-      const n = baseN.clone().multiplyScalar(sign).normalize();
-      const dots = v12.map((v, idx) => ({ idx, d: v.dot(n) }));
-      dots.sort((a, b) => b.d - a.d);
-      const top5 = dots.slice(0, 5).map(o => o.idx);
-      const center = new THREE.Vector3();
-      top5.forEach(idx => center.add(v12[idx]));
-      center.divideScalar(5);
-      const ref = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+  n12Pairs.forEach((bn, pi) => {
+    for (const [sign, val] of [[1, pi+1], [-1, 12-pi]]) {
+      const n = bn.clone().multiplyScalar(sign).normalize();
+      const top5 = v12.map((v, idx) => ({ idx, d: v.dot(n) })).sort((a,b) => b.d - a.d).slice(0, 5).map(o => o.idx);
+      const center = new THREE.Vector3(); top5.forEach(idx => center.add(v12[idx])); center.divideScalar(5);
+      const ref = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0,1,0) : new THREE.Vector3(0,0,1);
       const uAx = new THREE.Vector3().crossVectors(ref, n).normalize();
       const vAx = new THREE.Vector3().crossVectors(n, uAx).normalize();
-      top5.sort((a, b) => {
-        const da = new THREE.Vector3().subVectors(v12[a], center);
-        const db = new THREE.Vector3().subVectors(v12[b], center);
-        return Math.atan2(da.dot(vAx), da.dot(uAx)) - Math.atan2(db.dot(vAx), db.dot(uAx));
-      });
-      f12.push(top5);
-      l12.push(val);
+      top5.sort((a,b) => Math.atan2(v12[a].clone().sub(center).dot(vAx), v12[a].clone().sub(center).dot(uAx)) - Math.atan2(v12[b].clone().sub(center).dot(vAx), v12[b].clone().sub(center).dot(uAx)));
+      f12.push(top5); l12.push(val);
     }
   });
-  T.K12 = buildPolyDie(v12, f12, l12, DICE_COLORS.K12, { shape: 'pent', fontSize: 98, uvScale: 0.44 });
+  T.K12 = buildPolyTemplate(v12, f12, l12, 'K12', { shape: 'pent', fontSize: 96, uvScale: 0.44 });
 
-  // K20 (Regular icosahedron)
   const r20 = 0.52;
-  const v20 = [
-    [-1, phi, 0],[ 1, phi, 0],[-1,-phi, 0],[ 1,-phi, 0],
-    [ 0,-1, phi],[ 0, 1, phi],[ 0,-1,-phi],[ 0, 1,-phi],
-    [ phi, 0,-1],[ phi, 0, 1],[-phi, 0,-1],[-phi, 0, 1]
-  ].map(([x,y,z]) => new THREE.Vector3(x,y,z).multiplyScalar(r20));
-  const f20 = [
-    [0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
-    [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
-    [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
-    [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]
-  ];
-  const l20 = [20,2,12,8,14, 18,4,16,6,10, 1,19,9,13,7, 3,17,5,15,11];
-  T.K20 = buildPolyDie(v20, f20, l20, DICE_COLORS.K20, { fontSize: 102, uvScale: 0.42 });
-
+  const v20 = [[-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],[0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],[phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]].map(([x,y,z]) => new THREE.Vector3(x,y,z).multiplyScalar(r20));
+  const f20 = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  T.K20 = buildPolyTemplate(v20, f20, [20,2,12,8,14,18,4,16,6,10,1,19,9,13,7,3,17,5,15,11], 'K20', { fontSize: 100, uvScale: 0.42 });
   return T;
 }
-const TEMPLATES = createAllDiceTemplates();
 
-// --- Physics ---
+
+let audioCtx = null, muted = false;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+function playMaterialSound(strength, matKey, skinKey) {
+  if (muted) return;
+  ensureAudio();
+  const v = Math.min(1, Math.max(0.05, strength / 12));
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  const basePitch = TABLE_SKINS_CFG[skinKey].pitch;
+  if (matKey === 'metal') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(620 + Math.random()*280, now);
+    osc.frequency.exponentialRampToValueAtTime(240, now + 0.16);
+    g.gain.setValueAtTime(v * 0.34, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+  } else if (matKey === 'rubber') {
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(110 + v*60, now);
+    osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+    g.gain.setValueAtTime(v * 0.3, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+  } else {
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(basePitch + Math.random()*90 + v*90, now);
+    osc.frequency.exponentialRampToValueAtTime(basePitch * 0.4, now + 0.07);
+    g.gain.setValueAtTime(v * 0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+  }
+  osc.connect(g).connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + 0.2);
+}
+
+// --- Scene & RoomEnvironment ---
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0f14);
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+const camBasePos = new THREE.Vector3(0, 14.5, 7.6);
+camera.position.copy(camBasePos);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+document.body.appendChild(renderer.domElement);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+const room = new RoomEnvironment();
+scene.environment = pmrem.fromScene(room, 0.04).texture;
+room.dispose();
+pmrem.dispose();
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.35));
+const dirLight = new THREE.DirectionalLight(0xfff5e4, 1.5);
+dirLight.position.set(6, 16, 7);
+dirLight.castShadow = true;
+dirLight.shadow.mapSize.set(2048, 2048);
+const sd = 10;
+dirLight.shadow.camera.left = -sd; dirLight.shadow.camera.right = sd;
+dirLight.shadow.camera.top = sd; dirLight.shadow.camera.bottom = -sd;
+dirLight.shadow.bias = -0.0005;
+scene.add(dirLight);
+
+const TABLE_W = 13, TABLE_D = 8.8;
+const tableTextures = {
+  felt: makeTableTexture('felt'), oak: makeTableTexture('oak'),
+  stone: makeTableTexture('stone'), ice: makeTableTexture('ice')
+};
+const tableMaterial = new THREE.MeshPhysicalMaterial({ map: tableTextures.felt, roughness: 0.94, metalness: 0.02 });
+const tableMesh = new THREE.Mesh(new THREE.BoxGeometry(TABLE_W, 0.4, TABLE_D), tableMaterial);
+tableMesh.position.y = -0.2; tableMesh.receiveShadow = true;
+scene.add(tableMesh);
+
+const railMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.5, metalness: 0.15 });
+const railH = 0.82, railT = 0.48;
+[
+  [TABLE_W + railT*2, railH, railT, 0, railH/2 - 0.1, -TABLE_D/2 - railT/2],
+  [TABLE_W + railT*2, railH, railT, 0, railH/2 - 0.1,  TABLE_D/2 + railT/2],
+  [railT, railH, TABLE_D, -TABLE_W/2 - railT/2, railH/2 - 0.1, 0],
+  [railT, railH, TABLE_D,  TABLE_W/2 + railT/2, railH/2 - 0.1, 0],
+].forEach(([w,h,d,x,y,z]) => {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), railMat);
+  m.position.set(x,y,z); m.castShadow = true; m.receiveShadow = true;
+  scene.add(m);
+});
+
+// --- 3D Sparks ---
+const MAX_SPARKS = 180;
+const sparkPos = new Float32Array(MAX_SPARKS * 3);
+const sparkVel = new Float32Array(MAX_SPARKS * 3);
+const sparkLife = new Float32Array(MAX_SPARKS);
+const sparkGeom = new THREE.BufferGeometry();
+sparkGeom.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+const sparkPoints = new THREE.Points(sparkGeom, new THREE.PointsMaterial({ color: 0xffd166, size: 0.16, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+scene.add(sparkPoints);
+let sparkIdx = 0;
+function emitSparks(pos, count = 14) {
+  for (let i = 0; i < count; i++) {
+    const k = sparkIdx % MAX_SPARKS; sparkIdx++;
+    sparkPos[k*3] = pos.x; sparkPos[k*3+1] = pos.y + 0.1; sparkPos[k*3+2] = pos.z;
+    sparkVel[k*3] = (Math.random()-0.5)*7; sparkVel[k*3+1] = 2 + Math.random()*5; sparkVel[k*3+2] = (Math.random()-0.5)*7;
+    sparkLife[k] = 0.45 + Math.random()*0.35;
+  }
+}
+
+// --- Physics Matrix ---
+const REST_SPEED = 0.12;
 const world = new CANNON.World();
 world.gravity.set(0, -30, 0);
 world.allowSleep = true;
-const tableMatPhys = new CANNON.Material('table');
-const diceMatPhys = new CANNON.Material('dice');
-world.addContactMaterial(new CANNON.ContactMaterial(tableMatPhys, diceMatPhys, { friction: 0.42, restitution: 0.34 }));
-world.addContactMaterial(new CANNON.ContactMaterial(diceMatPhys, diceMatPhys, { friction: 0.25, restitution: 0.48 }));
+// More iterations let stacked polyhedra settle without jitter at the contact points.
+world.solver.iterations = 40;
 
+const physTableMats = {};
+const physDiceMats = {};
+Object.keys(TABLE_SKINS_CFG).forEach(k => physTableMats[k] = new CANNON.Material('t_' + k));
+MAT_KEYS.forEach(k => physDiceMats[k] = new CANNON.Material('d_' + k));
+
+Object.entries(TABLE_SKINS_CFG).forEach(([sk, sc]) => {
+  MAT_KEYS.forEach(mk => {
+    const mc = DICE_MATERIALS_CFG[mk];
+    world.addContactMaterial(new CANNON.ContactMaterial(physTableMats[sk], physDiceMats[mk], {
+      friction: (sc.friction + mc.friction) * 0.5,
+      restitution: Math.min(0.92, (sc.restitution + mc.restitution) * 0.55)
+    }));
+  });
+});
+MAT_KEYS.forEach((m1, i) => {
+  for (let j = i; j < MAT_KEYS.length; j++) {
+    const m2 = MAT_KEYS[j];
+    const c1 = DICE_MATERIALS_CFG[m1], c2 = DICE_MATERIALS_CFG[m2];
+    world.addContactMaterial(new CANNON.ContactMaterial(physDiceMats[m1], physDiceMats[m2], {
+      friction: (c1.friction + c2.friction) * 0.35,
+      restitution: Math.min(0.95, (c1.restitution + c2.restitution) * 0.6)
+    }));
+  }
+});
+
+const wallBodies = [];
 function addPlane(pos, euler) {
-  const b = new CANNON.Body({ mass: 0, material: tableMatPhys, shape: new CANNON.Plane() });
-  b.position.set(...pos); b.quaternion.setFromEuler(...euler); world.addBody(b);
+  const b = new CANNON.Body({ mass: 0, material: physTableMats.felt, shape: new CANNON.Plane() });
+  b.position.set(...pos); b.quaternion.setFromEuler(...euler);
+  world.addBody(b); wallBodies.push(b);
 }
 addPlane([0, 0, 0], [-Math.PI/2, 0, 0]);
 addPlane([0, 0, -TABLE_D/2], [0, 0, 0]);
@@ -478,31 +556,70 @@ addPlane([-TABLE_W/2, 0, 0], [0, Math.PI/2, 0]);
 addPlane([ TABLE_W/2, 0, 0], [0, -Math.PI/2, 0]);
 addPlane([0, 10, 0], [Math.PI/2, 0, 0]);
 
-// --- Pool & Rolling ---
-let pool = { K20: 1, K12: 1 };
+const TEMPLATES = createAllTemplates();
+let currentSkin = 'felt';
+let currentMat = 'acrylic';
+let pool = { K20: 1, K12: 1, K6: 1 };
 let modifier = 0;
 let rollModifier = 0;
 let activeDice = [];
-let rolling = false, settleTimer = 0;
+let rolling = false, settleTimer = 0, shakeAmp = 0;
+let rollStartedAt = 0;
 const history = [];
+const resultEl = document.getElementById('result');
+
+world.addEventListener('postStep', () => {
+  if (!rolling || world.time - rollStartedAt < 7) return;
+  // Damp residual motion in long rolls, especially when several dice are stacked.
+  for (const { body } of activeDice) {
+    body.velocity.scale(0.45, body.velocity);
+    body.angularVelocity.scale(0.45, body.angularVelocity);
+  }
+});
 
 function formatModifier(value) { return value >= 0 ? `+${value}` : String(value); }
 
-function poolTotal() { return Object.values(pool).reduce((a, b) => a + b, 0); }
+function formatRange(values) {
+  if (!values.length) return '—';
+  const min = Math.min(...values).toFixed(2);
+  const max = Math.max(...values).toFixed(2);
+  return min === max ? min : `${min}–${max}`;
+}
+
+function updateTelemetry() {
+  const surfaceMaterial = physTableMats[currentSkin];
+  const contacts = activeDice.map(({ body }) => world.getContactMaterial(surfaceMaterial, body.material));
+  document.getElementById('telMass').textContent = formatRange(activeDice.map(({ body }) => body.mass));
+  document.getElementById('telRest').textContent = formatRange(contacts.map(contact => contact.restitution));
+  document.getElementById('telFric').textContent = formatRange(contacts.map(contact => contact.friction));
+}
+
+function applyTableSkin(skinKey) {
+  currentSkin = skinKey;
+  const sc = TABLE_SKINS_CFG[skinKey];
+  tableMaterial.map = tableTextures[skinKey];
+  tableMaterial.roughness = sc.roughness;
+  tableMaterial.metalness = sc.metalness;
+  tableMaterial.clearcoat = sc.clearcoat;
+  tableMaterial.needsUpdate = true;
+  wallBodies.forEach(b => { b.material = physTableMats[skinKey]; });
+  updateTelemetry();
+}
+
 function renderPoolUI() {
   const bar = document.getElementById('poolBar');
   bar.innerHTML = DICE_TYPES.map(t => {
     const c = pool[t] || 0;
-    return `<button class="die-btn" data-type="${t}" style="border-color:${c ? DICE_COLORS[t].accent : 'rgba(255,255,255,0.16)'}">${t}${c ? `<span class="badge">${c}</span>` : ''}</button>`;
+    return `<button class="die-btn" data-type="${t}">${t}${c ? `<span class="badge">${c}</span>` : ''}</button>`;
   }).join('');
   bar.querySelectorAll('.die-btn').forEach(btn => {
     const t = btn.dataset.type;
     btn.addEventListener('click', () => {
-      if (poolTotal() < 12) { pool[t] = (pool[t] || 0) + 1; renderPoolUI(); rebuildDice(); }
+      if (Object.values(pool).reduce((a,b)=>a+b,0) < 12) { pool[t] = (pool[t]||0)+1; renderPoolUI(); rebuildDice(); }
     });
-    btn.addEventListener('contextmenu', (e) => {
+    btn.addEventListener('contextmenu', e => {
       e.preventDefault();
-      if ((pool[t] || 0) > 0) { pool[t]--; renderPoolUI(); rebuildDice(); }
+      if ((pool[t]||0) > 0) { pool[t]--; renderPoolUI(); rebuildDice(); }
     });
   });
 }
@@ -510,49 +627,76 @@ function renderPoolUI() {
 function rebuildDice() {
   if (rolling) {
     rolling = false;
-    document.getElementById('result').textContent = 'Wynik: —';
+    resultEl.textContent = 'Wynik: —';
   }
-  for (const d of activeDice) { scene.remove(d.mesh); world.removeBody(d.body); }
+  activeDice.forEach(d => { scene.remove(d.mesh); world.removeBody(d.body); });
   activeDice = [];
+  let idx = 0;
   DICE_TYPES.forEach(type => {
     const count = pool[type] || 0;
     const tpl = TEMPLATES[type];
     for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(tpl.geom, tpl.materials);
+      const mk = currentMat === 'mix' ? MAT_KEYS[idx % MAT_KEYS.length] : currentMat;
+      idx++;
+      const mcfg = DICE_MATERIALS_CFG[mk];
+      const mesh = new THREE.Mesh(tpl.geom, tpl.getMaterials(mk));
       mesh.castShadow = true; mesh.receiveShadow = true;
       scene.add(mesh);
       const body = new CANNON.Body({
-        mass: 1.25, material: diceMatPhys, shape: tpl.shape,
-        sleepSpeedLimit: 0.08, sleepTimeLimit: 0.32
+        mass: mcfg.mass, material: physDiceMats[mk], shape: tpl.shape,
+      sleepSpeedLimit: REST_SPEED, sleepTimeLimit: 0.32
       });
       let lastHit = 0;
-      body.addEventListener('collide', (e) => {
+      body.addEventListener('collide', e => {
         const now = performance.now();
         if (now - lastHit < 45) return;
         const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
-        if (v > 1.0) { lastHit = now; playHitSound(v); }
+        if (v > 1.1) {
+          lastHit = now;
+          playMaterialSound(v, mk, currentSkin);
+          if (mk === 'metal' && v > 4.5) {
+            shakeAmp = Math.min(0.32, shakeAmp + v * 0.018);
+            emitSparks(body.position, 14);
+          }
+        }
       });
       world.addBody(body);
       activeDice.push({ type, tpl, mesh, body });
     }
   });
+  updateTelemetry();
+}
+
+function beginRoll(continueCurrentRoll = false) {
+  ensureAudio();
+  if (!continueCurrentRoll || !rolling) rollModifier = modifier;
+  rolling = true; settleTimer = 0;
+  rollStartedAt = world.time;
+  resultEl.className = 'result-pill';
+  resultEl.textContent = 'Toczy się...';
 }
 
 function rollPool(dirX = 0, dirZ = 0) {
-  if (activeDice.length === 0) return;
-  ensureAudio();
-  rollModifier = modifier;
-  rolling = true; settleTimer = 0;
-  const resEl = document.getElementById('result');
-  resEl.className = 'result-pill';
-  resEl.textContent = 'Toczy się...';
+  if (!activeDice.length) return;
+  beginRoll();
   activeDice.forEach((d, idx) => {
     const col = idx % 4, row = Math.floor(idx / 4);
     d.body.wakeUp();
-    d.body.position.set((col - 1.5) * 1.5 + (Math.random()-0.5)*0.4, 3.8 + row * 1.3, 2.2 + (Math.random()-0.5)*0.8);
+    d.body.position.set((col - 1.5) * 1.5, 3.8 + row * 1.3, 2.2 + (Math.random()-0.5)*0.6);
     d.body.quaternion.setFromEuler(Math.random()*6, Math.random()*6, Math.random()*6);
     d.body.velocity.set(dirX || (Math.random()-0.5)*9, 2 + Math.random()*2.5, dirZ || (-7 - Math.random()*5));
     d.body.angularVelocity.set((Math.random()-0.5)*22, (Math.random()-0.5)*22, (Math.random()-0.5)*22);
+  });
+}
+
+function shakeTable() {
+  if (!activeDice.length) return;
+  beginRoll(true);
+  shakeAmp = 0.35;
+  activeDice.forEach(d => {
+    d.body.wakeUp();
+    d.body.applyImpulse(new CANNON.Vec3((Math.random()-0.5)*14*d.body.mass, (6+Math.random()*5)*d.body.mass, (Math.random()-0.5)*14*d.body.mass));
+    d.body.angularVelocity.set((Math.random()-0.5)*20, (Math.random()-0.5)*20, (Math.random()-0.5)*20);
   });
 }
 
@@ -569,14 +713,13 @@ function readDie(d) {
   let best = -2, label = '1';
   for (const fn of d.tpl.faceNormals) {
     const dp = fn.n.clone().applyQuaternion(d.mesh.quaternion).dot(up);
-    if (dp > best) { best = dp; label = String(fn.label); }
+    if (dp > best) { best = dp; label = fn.label; }
   }
-  return { label, num: parseInt(label, 10) || 0 };
+  return { label, num: Number(label) };
 }
 
 function finalizeRoll() {
   const results = activeDice.map(d => ({ type: d.type, ...readDie(d) }));
-  const resEl = document.getElementById('result');
   const modText = rollModifier === 0 ? '' : formatModifier(rollModifier);
   let display = '', total = 0, cls = 'result-pill';
 
@@ -584,8 +727,7 @@ function finalizeRoll() {
   if (results.length === 2 && results.some(r => r.type === 'K%') && results.some(r => r.type === 'K10')) {
     const { num: pct, label: tens } = results.find(r => r.type === 'K%');
     const unit = results.find(r => r.type === 'K10').num;
-    let k100 = pct + unit;
-    if (K10_ZERO_BASED && pct === 0 && unit === 0) k100 = 100;
+    const k100 = (pct + unit) || 100;
     total = k100 + rollModifier;
     const adjustment = modText ? ` → ${k100}${modText}` : '';
     display = `K100: ${total} (${tens}+${unit}${adjustment})`;
@@ -596,8 +738,8 @@ function finalizeRoll() {
     if (results.some(r => r.type === 'K20' && r.num === 20)) { display += ' ★ KRYTYK!'; cls += ' crit'; }
     else if (results.some(r => r.type === 'K20' && r.num === 1)) { display += ' 💀 PECH!'; cls += ' fumble'; }
   }
-  resEl.className = cls;
-  resEl.textContent = display;
+  resultEl.className = cls;
+  resultEl.textContent = display;
 
   const notation = DICE_TYPES.filter(t => pool[t] > 0).map(t => `${pool[t]}${t}`).join('+') + modText;
   history.unshift({ notation, total, detail: results.map(r => `${r.type}:${r.label}`).join(', ') });
@@ -607,10 +749,56 @@ function finalizeRoll() {
   ).join('');
 }
 
-// --- UI wiring ---
+// --- Raycaster Flick ---
+const raycaster = new THREE.Raycaster();
+let pointerDownPos = null;
+renderer.domElement.addEventListener('pointerdown', e => {
+  pointerDownPos = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointercancel', () => { pointerDownPos = null; });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!pointerDownPos) return;
+  const dx = e.clientX - pointerDownPos.x, dy = e.clientY - pointerDownPos.y, dist = Math.hypot(dx, dy);
+  if (dist < 10) {
+    const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(activeDice.map(d => d.mesh));
+    if (hits.length) {
+      const d = activeDice.find(item => item.mesh === hits[0].object);
+      if (d) {
+        beginRoll(true);
+        d.body.wakeUp();
+        const dir = new THREE.Vector3().subVectors(d.mesh.position, hits[0].point).setY(0.5).normalize();
+        d.body.applyImpulse(new CANNON.Vec3(dir.x * 16 * d.body.mass, 5 * d.body.mass, dir.z * 16 * d.body.mass));
+        emitSparks(hits[0].point, 10);
+      }
+    }
+  } else if (dist > 35) {
+    const s = Math.min(18, dist * 0.055);
+    rollPool((dx/dist)*s, (dy/dist)*s);
+  }
+  pointerDownPos = null;
+});
+
+document.querySelectorAll('#skinBtns button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#skinBtns button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); applyTableSkin(b.dataset.skin);
+}));
+document.querySelectorAll('#matBtns button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#matBtns button').forEach(x => x.classList.remove('active'));
+  b.classList.add('active'); currentMat = b.dataset.mat; rebuildDice(); rollPool();
+}));
 document.getElementById('btnRoll').addEventListener('click', () => rollPool());
-document.getElementById('btnClear').addEventListener('click', () => { pool = {}; renderPoolUI(); rebuildDice(); document.getElementById('result').textContent = 'Pusta pula'; });
-document.getElementById('btnMute').addEventListener('click', (e) => { muted = !muted; e.target.textContent = muted ? '🔇' : '🔊'; });
+document.getElementById('btnShake').addEventListener('click', () => shakeTable());
+document.getElementById('btnClear').addEventListener('click', () => {
+  pool = {};
+  renderPoolUI();
+  rebuildDice();
+  resultEl.className = 'result-pill';
+  resultEl.textContent = 'Pusta pula';
+});
+document.getElementById('btnMute').addEventListener('click', e => { muted = !muted; e.target.textContent = muted ? '🔇' : '🔊'; });
+
 const historyToggle = document.getElementById('btnHistToggle');
 const historyBox = document.getElementById('historyBox');
 historyToggle.addEventListener('click', () => {
@@ -637,17 +825,12 @@ document.querySelectorAll('[data-preset]').forEach(btn => {
     renderPoolUI(); rebuildDice(); rollPool();
   });
 });
-addEventListener('keydown', (e) => { if (e.code === 'Space') { e.preventDefault(); rollPool(); } });
 
-let swipe = null;
-renderer.domElement.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; });
-renderer.domElement.addEventListener('pointerup', e => {
-  if (!swipe) return;
-  const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y, dist = Math.hypot(dx, dy);
-  if (dist > 35) { const s = Math.min(18, dist * 0.055); rollPool((dx/dist)*s, (dy/dist)*s); }
-  swipe = null;
+addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); rollPool(); }
+  if (e.code === 'KeyW') shakeTable();
 });
-addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+addEventListener('resize', () => { camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 renderPoolUI();
 rebuildDice();
@@ -658,18 +841,51 @@ function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   world.step(1/60, dt, 4);
+
   let allSlow = true;
   for (const d of activeDice) {
     d.mesh.position.copy(d.body.position);
     d.mesh.quaternion.copy(d.body.quaternion);
-    if (d.body.velocity.length() > 0.08 || d.body.angularVelocity.length() > 0.08) allSlow = false;
+    if (d.body.velocity.length() > REST_SPEED || d.body.angularVelocity.length() > REST_SPEED) allSlow = false;
   }
   if (rolling) {
     if (allSlow) {
       settleTimer += dt;
-      if (settleTimer > 0.25) { rolling = false; finalizeRoll(); }
+      // Accept the first quiet step of a long roll if contact jitter keeps interrupting the timer.
+      if (settleTimer > 0.25 || world.time - rollStartedAt >= 12) {
+        rolling = false;
+        for (const { body } of activeDice) body.sleep();
+        finalizeRoll();
+      }
     } else settleTimer = 0;
   }
+
+  // Update sparks
+  for (let i = 0; i < MAX_SPARKS; i++) {
+    if (sparkLife[i] > 0) {
+      sparkLife[i] -= dt;
+      sparkVel[i*3+1] -= 14 * dt;
+      sparkPos[i*3] += sparkVel[i*3] * dt;
+      sparkPos[i*3+1] += sparkVel[i*3+1] * dt;
+      sparkPos[i*3+2] += sparkVel[i*3+2] * dt;
+    } else {
+      sparkPos[i*3+1] = -99;
+    }
+  }
+  sparkGeom.attributes.position.needsUpdate = true;
+
+  // Camera shake
+  if (shakeAmp > 0.002) {
+    camera.position.set(
+      camBasePos.x + (Math.random()-0.5)*shakeAmp,
+      camBasePos.y + (Math.random()-0.5)*shakeAmp,
+      camBasePos.z + (Math.random()-0.5)*shakeAmp
+    );
+    shakeAmp *= 0.88;
+  } else {
+    camera.position.copy(camBasePos);
+  }
+  camera.lookAt(0, 0, 0);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(animate);
