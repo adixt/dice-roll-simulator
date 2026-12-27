@@ -668,6 +668,7 @@ function emitSparks(pos, count = 14) {
 
 // --- Physics Matrix ---
 const REST_SPEED = 0.12;
+const SETTLE_ASSIST_AFTER = 7;
 const world = new CANNON.World();
 world.gravity.set(0, -30, 0);
 world.allowSleep = true;
@@ -743,7 +744,7 @@ function windGust(time) { return 0.55 + 0.45 * Math.sin(time * 2.1) * Math.cos(t
 
 world.addEventListener('preStep', () => {
   const time = world.time;
-  const canApplyForces = rolling && time - rollStartedAt < 7;
+  const canApplyForces = rolling && time - rollStartedAt < SETTLE_ASSIST_AFTER;
   const gust = currentElem === 'wind' ? windGust(time) : 0;
   for (const { body } of activeDice) {
     const inSand = currentElem === 'sand' && body.position.y < 1;
@@ -765,7 +766,7 @@ world.addEventListener('preStep', () => {
 });
 
 world.addEventListener('postStep', () => {
-  if (!rolling || world.time - rollStartedAt < 7) return;
+  if (!rolling || world.time - rollStartedAt < SETTLE_ASSIST_AFTER) return;
   // Damp residual motion in long rolls, especially when several dice are stacked.
   for (const { body } of activeDice) {
     body.velocity.scale(0.45, body.velocity);
@@ -1133,7 +1134,7 @@ function animate(now) {
     });
   }
   if (currentElem === 'wind') {
-    const gust = windGust(t);
+    const gust = windGust(world.time);
     if (now >= nextWindAudioUpdate) {
       updateAmbientAudio(gust);
       nextWindAudioUpdate = now + 100;
