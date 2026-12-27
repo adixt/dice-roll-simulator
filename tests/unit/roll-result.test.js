@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { recordRoll, summarizeRoll } from '../../src/roll-result.js';
+
+const die = (type, num, label = String(num)) => ({ type, num, label });
+
+test('K100 maps all 100 face pairs to 1–100 before applying the modifier', () => {
+  for (const modifier of [0, 3, -4]) {
+    const totals = new Set();
+    for (let tens = 0; tens <= 90; tens += 10) {
+      for (let units = 0; units <= 9; units++) {
+        const label = String(tens).padStart(2, '0');
+        const base = (tens + units) || 100;
+        const suffix = modifier === 0 ? '' : modifier > 0 ? `+${modifier}` : String(modifier);
+        const roll = summarizeRoll([die('K10', units), die('K%', tens, label)], modifier);
+
+        assert.equal(roll.entry.total, base + modifier);
+        assert.equal(roll.entry.notation, `1K10+1K%${suffix}`);
+        assert.equal(roll.entry.detail, `K10:${units}, K%:${label}`);
+        const adjustment = suffix ? ` → ${base}${suffix}` : '';
+        assert.equal(roll.display, `K100: ${base + modifier} (${label}+${units}${adjustment})`);
+        totals.add(roll.entry.total - modifier);
+      }
+    }
+    assert.deepEqual([...totals].sort((a, b) => a - b), Array.from({ length: 100 }, (_, i) => i + 1));
+  }
+});
+
+test('only an exact K10 and K% pair is treated as percentile dice', () => {
+  const roll = summarizeRoll([die('K6', 3), die('K10', 0), die('K%', 0, '00')], 0);
+  assert.equal(roll.display, 'Suma: 3');
+  assert.equal(roll.entry.detail, 'K6:3, K10:0, K%:00');
+});
+
+test('critical hits and fumbles follow natural K20 faces, regardless of the total', () => {
+  const critical = { ...die('K20', 20), position: { x: 2, z: -1 } };
+  const hit = summarizeRoll([die('K20', 1), critical], -2);
+  assert.equal(hit.outcome, 'crit');
+  assert.equal(hit.display, 'Suma: 19 (21-2) ★ KRYTYK!');
+  assert.deepEqual(hit.criticalHits, [critical]);
+
+  const fumble = summarizeRoll([die('K20', 1)], 3);
+  assert.equal(fumble.outcome, 'fumble');
+  assert.equal(fumble.display, 'Suma: 4 (1+3) 💀 PECH!');
+
+  const modifiedTwenty = summarizeRoll([die('K20', 19)], 1);
+  assert.equal(modifiedTwenty.outcome, '');
+  assert.deepEqual(modifiedTwenty.criticalHits, []);
+});
+
+test('history keeps the ten most recent entries in reverse chronological order', () => {
+  const history = [];
+  for (let value = 1; value <= 12; value++) {
+    recordRoll(history, summarizeRoll([die('K12', value)], 0).entry);
+  }
+  assert.deepEqual(history.map(entry => entry.total), [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+});

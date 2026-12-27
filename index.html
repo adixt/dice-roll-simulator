@@ -133,9 +133,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
+import { createArena, DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W, windGust } from './src/arena.js';
+import { createAllTemplates, DICE_TYPES, readDie } from './src/dice.js';
+import { FireGrid } from './src/fire-grid.js';
+import { formatModifier, recordRoll, summarizeRoll } from './src/roll-result.js';
 
 
-const DICE_TYPES = ['K4', 'K6', 'K8', 'K10', 'K12', 'K20', 'K%'];
 const DICE_COLORS = {
   K4:  { bg: '#0f766e', fg: '#ecfdf5', accent: '#5eead4' },
   K6:  { bg: '#f6f1e3', fg: '#1b1b1f', accent: '#b91c1c' },
@@ -153,22 +156,6 @@ const PIP_LAYOUT = {
   4: [[0.28, 0.28], [0.72, 0.28], [0.28, 0.72], [0.72, 0.72]],
   5: [[0.26, 0.26], [0.74, 0.26], [0.5, 0.5], [0.26, 0.74], [0.74, 0.74]],
   6: [[0.28, 0.24], [0.72, 0.24], [0.28, 0.5], [0.72, 0.5], [0.28, 0.76], [0.72, 0.76]],
-};
-
-const DICE_MATERIALS_CFG = {
-  acrylic:  { name: 'Akryl',    mass: 1.2, restitution: 0.38, friction: 0.36, metalness: 0.05, roughness: 0.22, clearcoat: 0.7,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
-  metal:    { name: 'Metal',    mass: 4.3, restitution: 0.24, friction: 0.30, metalness: 0.92, roughness: 0.22, clearcoat: 0.3,  transmission: 0.0,  tint: '#d4af37', emissive: 0x000000, emissiveIntensity: 0 },
-  resin:    { name: 'Żywica',   mass: 1.0, restitution: 0.42, friction: 0.34, metalness: 0.02, roughness: 0.12, clearcoat: 1.0,  transmission: 0.35, tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
-  rubber:   { name: 'Guma',     mass: 0.85,restitution: 0.85, friction: 0.78, metalness: 0.0,  roughness: 0.82, clearcoat: 0.0,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
-  obsidian: { name: 'Obsydian', mass: 2.2, restitution: 0.32, friction: 0.26, metalness: 0.25, roughness: 0.14, clearcoat: 0.95, transmission: 0.0,  tint: '#121016', emissive: 0xff5500, emissiveIntensity: 0.65 },
-};
-const MAT_KEYS = ['acrylic', 'metal', 'resin', 'rubber', 'obsidian'];
-
-const TABLE_SKINS_CFG = {
-  felt:  { name: 'Filc',   friction: 0.62, restitution: 0.22, roughness: 0.94, metalness: 0.02, clearcoat: 0.0,  c1: '#16653d', c2: '#0b3a22', noise: 20, pitch: 125 },
-  oak:   { name: 'Dąb',    friction: 0.38, restitution: 0.38, roughness: 0.52, metalness: 0.05, clearcoat: 0.25, c1: '#6e4223', c2: '#422411', noise: 12, pitch: 210 },
-  stone: { name: 'Kamień', friction: 0.32, restitution: 0.56, roughness: 0.78, metalness: 0.08, clearcoat: 0.05, c1: '#525864', c2: '#333842', noise: 26, pitch: 330 },
-  ice:   { name: 'Lód',    friction: 0.05, restitution: 0.44, roughness: 0.10, metalness: 0.08, clearcoat: 1.0,  c1: '#9ad8f0', c2: '#4d9ec7', noise: 10, pitch: 440 },
 };
 
 function makeTableTexture(skinKey) {
@@ -211,7 +198,8 @@ function makeTableTexture(skinKey) {
   return t;
 }
 
-function makeFacePBR(label, basePalette, matKey, opts = {}) {
+function makeFacePBR(label, type, matKey, opts = {}) {
+  const basePalette = DICE_COLORS[type];
   const mcfg = DICE_MATERIALS_CFG[matKey];
   const bg = mcfg.tint || basePalette.bg;
   const fg = matKey === 'obsidian' ? '#ff9d2e' : (matKey === 'metal' ? '#1c1917' : basePalette.fg);
@@ -288,141 +276,6 @@ function makeFacePBR(label, basePalette, matKey, opts = {}) {
     ior: 1.5,
   });
 }
-
-function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
-  const positions = [], uvs = [], faceNormals = [], cannonFaces = [], faceMeta = [];
-  const geom = new THREE.BufferGeometry();
-  let groupStart = 0;
-  faces.forEach((fIdx, fi) => {
-    const center = new THREE.Vector3();
-    fIdx.forEach(idx => center.add(verts[idx]));
-    center.divideScalar(fIdx.length);
-    const n = new THREE.Vector3().subVectors(verts[fIdx[1]], verts[fIdx[0]])
-      .cross(new THREE.Vector3().subVectors(verts[fIdx[2]], verts[fIdx[0]])).normalize();
-    let ordered = [...fIdx];
-    if (n.dot(center) < 0) { n.negate(); ordered.reverse(); }
-    cannonFaces.push(ordered);
-    faceNormals.push({ n: n.clone(), label: String(labels[fi]) });
-    const refUp = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
-    const uAxis = new THREE.Vector3().crossVectors(refUp, n).normalize();
-    const vAxis = new THREE.Vector3().crossVectors(n, uAxis).normalize();
-    let maxR = 0.001;
-    const localPts = ordered.map(idx => {
-      const d = new THREE.Vector3().subVectors(verts[idx], center);
-      const u = d.dot(uAxis), v = d.dot(vAxis);
-      maxR = Math.max(maxR, Math.hypot(u, v));
-      return [u, v];
-    });
-    const uvScale = opts.uvScale || 0.44;
-    const tris = ordered.length - 2;
-    for (let t = 0; t < tris; t++) {
-      const tri = [0, t + 1, t + 2];
-      for (const k of tri) {
-        const v3 = verts[ordered[k]];
-        positions.push(v3.x, v3.y, v3.z);
-        if (opts.k4VertexVals) {
-          const triUV = [[0.5, 0.87], [0.85, 0.26], [0.15, 0.26]][k];
-          uvs.push(triUV[0], triUV[1]);
-        } else {
-          const [lu, lv] = localPts[k];
-          uvs.push(0.5 + (lu / maxR) * uvScale, 0.5 + (lv / maxR) * uvScale);
-        }
-      }
-    }
-    geom.addGroup(groupStart, tris * 3, fi);
-    groupStart += tris * 3;
-    faceMeta.push(opts.k4VertexVals ? { k4Corners: ordered.map(idx => opts.k4VertexVals[idx]) } : { label: labels[fi], shape: opts.shape, fontSize: opts.fontSize });
-  });
-  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geom.computeVertexNormals();
-  const shape = new CANNON.ConvexPolyhedron({ vertices: verts.map(v => new CANNON.Vec3(v.x, v.y, v.z)), faces: cannonFaces });
-  const matCache = {};
-  function getMaterials(matKey) {
-    if (!matCache[matKey]) matCache[matKey] = faceMeta.map(fm => makeFacePBR(fm.label, DICE_COLORS[type], matKey, fm));
-    return matCache[matKey];
-  }
-  return { geom, shape, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null, getMaterials };
-}
-
-function createAllTemplates() {
-  const T = {};
-  const r4 = 0.88;
-  const v4 = [new THREE.Vector3(1,1,1), new THREE.Vector3(1,-1,-1), new THREE.Vector3(-1,1,-1), new THREE.Vector3(-1,-1,1)].map(v => v.normalize().multiplyScalar(r4));
-  T.K4 = buildPolyTemplate(v4, [[0,1,2],[0,3,1],[0,2,3],[1,3,2]], [4,3,2,1], 'K4', { k4VertexVals: [1,2,3,4] });
-
-  const s6 = 1.02;
-  const k6Cache = {};
-  T.K6 = {
-    geom: new THREE.BoxGeometry(s6, s6, s6),
-    shape: new CANNON.Box(new CANNON.Vec3(s6/2, s6/2, s6/2)),
-    faceNormals: [
-      { n: new THREE.Vector3( 1,0,0), label: '2' }, { n: new THREE.Vector3(-1,0,0), label: '5' },
-      { n: new THREE.Vector3(0, 1,0), label: '1' }, { n: new THREE.Vector3(0,-1,0), label: '6' },
-      { n: new THREE.Vector3(0,0, 1), label: '3' }, { n: new THREE.Vector3(0,0,-1), label: '4' },
-    ],
-    getMaterials(matKey) {
-      if (!k6Cache[matKey]) k6Cache[matKey] = [2,5,1,6,3,4].map(val => makeFacePBR(val, DICE_COLORS.K6, matKey, { k6Pips: val }));
-      return k6Cache[matKey];
-    }
-  };
-
-  const r8 = 0.88;
-  const v8 = [new THREE.Vector3(1,0,0),new THREE.Vector3(-1,0,0),new THREE.Vector3(0,1,0),new THREE.Vector3(0,-1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(0,0,-1)].map(v => v.multiplyScalar(r8));
-  T.K8 = buildPolyTemplate(v8, [[0,2,4],[4,2,1],[1,2,5],[5,2,0],[0,4,3],[4,1,3],[1,5,3],[5,0,3]], [1,3,5,7,2,4,6,8], 'K8', { fontSize: 110, uvScale: 0.42 });
-
-  function buildK10(labels, type, fontSize) {
-    const H = 0.92, R = 0.86, h = H * (1 - Math.cos(Math.PI/5)) / (1 + Math.cos(Math.PI/5));
-    const verts = [new THREE.Vector3(0, H, 0), new THREE.Vector3(0, -H, 0)];
-    for (let i = 0; i < 5; i++) { const a = (i*2*Math.PI)/5; verts.push(new THREE.Vector3(R*Math.cos(a), h, R*Math.sin(a))); }
-    for (let i = 0; i < 5; i++) { const a = ((i+0.5)*2*Math.PI)/5; verts.push(new THREE.Vector3(R*Math.cos(a), -h, R*Math.sin(a))); }
-    const faces = [];
-    for (let i = 0; i < 5; i++) faces.push([0, 2+((i+1)%5), 7+i, 2+i]);
-    for (let i = 0; i < 5; i++) faces.push([1, 7+i, 2+((i+1)%5), 7+((i+1)%5)]);
-    return buildPolyTemplate(verts, faces, labels, type, { fontSize, uvScale: 0.44 });
-  }
-  T.K10 = buildK10(['0','1','2','3','4','5','6','7','8','9'], 'K10', 106);
-  T['K%'] = buildK10(['00','10','20','30','40','50','60','70','80','90'], 'K%', 90);
-
-  const phi = (1 + Math.sqrt(5)) / 2, invPhi = 1 / phi, r12 = 0.52;
-  const v12 = [];
-  for (const sx of [-1,1]) for (const sy of [-1,1]) for (const sz of [-1,1]) v12.push(new THREE.Vector3(sx,sy,sz));
-  for (const s1 of [-1,1]) for (const s2 of [-1,1]) {
-    v12.push(new THREE.Vector3(0, s1*phi, s2*invPhi));
-    v12.push(new THREE.Vector3(s2*invPhi, 0, s1*phi));
-    v12.push(new THREE.Vector3(s1*phi, s2*invPhi, 0));
-  }
-  v12.forEach(v => v.multiplyScalar(r12));
-  const n12Pairs = [new THREE.Vector3(0,1,phi),new THREE.Vector3(0,-1,phi),new THREE.Vector3(phi,0,1),new THREE.Vector3(-phi,0,1),new THREE.Vector3(1,phi,0),new THREE.Vector3(-1,phi,0)];
-  const f12 = [], l12 = [];
-  n12Pairs.forEach((bn, pi) => {
-    for (const [sign, val] of [[1, pi+1], [-1, 12-pi]]) {
-      const n = bn.clone().multiplyScalar(sign).normalize();
-      const top5 = v12.map((v, idx) => ({ idx, d: v.dot(n) })).sort((a,b) => b.d - a.d).slice(0, 5).map(o => o.idx);
-      const center = new THREE.Vector3(); top5.forEach(idx => center.add(v12[idx])); center.divideScalar(5);
-      const ref = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0,1,0) : new THREE.Vector3(0,0,1);
-      const uAx = new THREE.Vector3().crossVectors(ref, n).normalize();
-      const vAx = new THREE.Vector3().crossVectors(n, uAx).normalize();
-      top5.sort((a,b) => Math.atan2(v12[a].clone().sub(center).dot(vAx), v12[a].clone().sub(center).dot(uAx)) - Math.atan2(v12[b].clone().sub(center).dot(vAx), v12[b].clone().sub(center).dot(uAx)));
-      f12.push(top5); l12.push(val);
-    }
-  });
-  T.K12 = buildPolyTemplate(v12, f12, l12, 'K12', { shape: 'pent', fontSize: 96, uvScale: 0.44 });
-
-  const r20 = 0.52;
-  const v20 = [[-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],[0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],[phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]].map(([x,y,z]) => new THREE.Vector3(x,y,z).multiplyScalar(r20));
-  const f20 = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],[3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
-  T.K20 = buildPolyTemplate(v20, f20, [20,2,12,8,14,18,4,16,6,10,1,19,9,13,7,3,17,5,15,11], 'K20', { fontSize: 100, uvScale: 0.42 });
-  return T;
-}
-
-
-const FIRE_PROFILES = {
-  felt:  { ignition: 0.24, burnRate: 0.34, fuelInit: 0.72, spread: 0.36, heatGen: 1.55, cool: 0.22, meltable: false },
-  oak:   { ignition: 0.36, burnRate: 0.14, fuelInit: 1.00, spread: 0.25, heatGen: 1.40, cool: 0.18, meltable: false },
-  stone: { ignition: 0.55, burnRate: 0.45, fuelInit: 0.00, spread: 0.08, heatGen: 0.30, cool: 0.40, meltable: false },
-  ice:   { ignition: 0.22, burnRate: 0.28, fuelInit: 0.00, spread: 0.16, heatGen: 0.00, cool: 0.45, meltable: true  },
-};
 
 let audioCtx = null, muted = false;
 const ambientLayers = {};
@@ -565,115 +418,8 @@ const clusterLightL = new THREE.PointLight(0xff6b1a, 0, 16, 1.5);
 const clusterLightR = new THREE.PointLight(0xff8c2b, 0, 16, 1.5);
 scene.add(clusterLightL, clusterLightR);
 
-const TABLE_W = 13, TABLE_D = 8.8;
 const GRID = 64;
-
-class FireGrid {
-  constructor(size) {
-    this.N = size;
-    const len = size * size;
-    this.temp = new Float32Array(len);
-    this.tempNext = new Float32Array(len);
-    this.fuel = new Float32Array(len);
-    this.char = new Float32Array(len);
-    this.flame = new Float32Array(len);
-    this.rgba = new Uint8Array(len * 4);
-    this.tex = new THREE.DataTexture(this.rgba, size, size, THREE.RGBAFormat);
-    this.tex.magFilter = THREE.LinearFilter;
-    this.tex.minFilter = THREE.LinearFilter;
-    this.reset('oak');
-  }
-  reset(skin) {
-    const p = FIRE_PROFILES[skin];
-    this.temp.fill(0); this.tempNext.fill(0); this.char.fill(0); this.flame.fill(0);
-    for (let i = 0; i < this.N * this.N; i++) this.fuel[i] = p.fuelInit * (0.85 + Math.random()*0.15);
-    this.upload();
-  }
-  worldToCell(x, z) {
-    const u = (x / TABLE_W) + 0.5, v = (z / TABLE_D) + 0.5;
-    return [Math.floor(u * this.N), Math.floor(v * this.N)];
-  }
-  cellToWorld(cx, cz) {
-    return [((cx + 0.5) / this.N - 0.5) * TABLE_W, ((cz + 0.5) / this.N - 0.5) * TABLE_D];
-  }
-  igniteWorld(x, z, radius = 0.8, strength = 1.0, addFuel = 0.0, innerRadius = 0) {
-    const [cx0, cz0] = this.worldToCell(x, z);
-    const cellWidth = TABLE_W / this.N;
-    const cellDepth = TABLE_D / this.N;
-    const columns = Math.ceil(radius / cellWidth);
-    const rows = Math.ceil(radius / cellDepth);
-    for (let dz = -rows; dz <= rows; dz++) {
-      for (let dx = -columns; dx <= columns; dx++) {
-        const cx = cx0 + dx, cz = cz0 + dz;
-        if (cx < 1 || cx >= this.N-1 || cz < 1 || cz >= this.N-1) continue;
-        const distance = Math.hypot((cx + 0.5) * cellWidth - TABLE_W / 2 - x, (cz + 0.5) * cellDepth - TABLE_D / 2 - z);
-        if (distance >= innerRadius && distance <= radius) {
-          const idx = cz * this.N + cx;
-          const falloff = innerRadius > 0 ? 2 * (distance - innerRadius) / (radius - innerRadius) - 1 : distance / radius;
-          const weight = 1 - falloff * falloff;
-          this.temp[idx] = Math.min(1, Math.max(this.temp[idx], weight * strength));
-          if (addFuel > 0) this.fuel[idx] = Math.min(1, this.fuel[idx] + addFuel * weight);
-        }
-      }
-    }
-  }
-  sampleWorld(x, z) {
-    const [cx, cz] = this.worldToCell(x, z);
-    if (cx < 0 || cx >= this.N || cz < 0 || cz >= this.N) return { temp: 0, flame: 0, char: 0 };
-    const idx = cz * this.N + cx;
-    return { temp: this.temp[idx], flame: this.flame[idx], char: this.char[idx] };
-  }
-  step(dt, skin, windX, rainOn, sandOn) {
-    const p = FIRE_PROFILES[skin];
-    const N = this.N;
-    let burnCount = 0, charSum = 0;
-    const coolMult = (rainOn ? 4.8 : 1.0) * (sandOn ? 1.7 : 1.0);
-    for (let z = 1; z < N - 1; z++) {
-      for (let x = 1; x < N - 1; x++) {
-        const i = z * N + x;
-        const wL = 0.25 + Math.max(0, windX) * 0.22;
-        const wR = 0.25 + Math.max(0, -windX) * 0.22;
-        const avg = (this.temp[i-1]*wL + this.temp[i+1]*wR + this.temp[i-N]*0.25 + this.temp[i+N]*0.25) / (wL + wR + 0.5);
-        let T = this.temp[i] + (avg - this.temp[i]) * Math.min(0.85, p.spread * dt * 16);
-        let F = this.fuel[i];
-        if (p.meltable) {
-          if (T > p.ignition) this.char[i] = Math.min(1, this.char[i] + T * p.burnRate * dt * 1.4);
-          this.flame[i] = Math.max(0, this.flame[i] - dt * 2.5);
-          T = Math.max(0, T - p.cool * coolMult * dt);
-        } else {
-          if (T > p.ignition && F > 0.005) {
-            const burn = Math.min(F, p.burnRate * (0.65 + Math.random()*0.7) * dt * (rainOn ? 0.2 : 1.0));
-            F -= burn;
-            this.fuel[i] = F;
-            if (p.fuelInit > 0) this.char[i] = Math.min(1, this.char[i] + burn * 1.15);
-            T = Math.min(1, T + burn * p.heatGen * 2.4);
-            this.flame[i] = Math.min(1, this.flame[i] * 0.72 + Math.min(1, T * 1.1) * 0.28);
-            burnCount++;
-          } else {
-            this.flame[i] = Math.max(0, this.flame[i] - dt * (rainOn ? 3.5 : 1.5));
-          }
-          T = Math.max(0, T - p.cool * coolMult * dt);
-        }
-        this.tempNext[i] = T;
-        charSum += this.char[i];
-      }
-    }
-    this.temp.set(this.tempNext);
-    this.upload();
-    return { burnPct: burnCount / (N * N), charPct: charSum / (N * N) };
-  }
-  upload() {
-    const len = this.N * this.N;
-    for (let i = 0; i < len; i++) {
-      this.rgba[i*4]   = Math.min(255, this.temp[i] * 255);
-      this.rgba[i*4+1] = Math.min(255, this.fuel[i] * 255);
-      this.rgba[i*4+2] = Math.min(255, this.char[i] * 255);
-      this.rgba[i*4+3] = Math.min(255, this.flame[i] * 255);
-    }
-    this.tex.needsUpdate = true;
-  }
-}
-const fireGrid = new FireGrid(GRID);
+const fireGrid = new FireGrid(GRID, TABLE_W, TABLE_D);
 
 const tableTextures = { felt: makeTableTexture('felt'), oak: makeTableTexture('oak'), stone: makeTableTexture('stone'), ice: makeTableTexture('ice') };
 const tableUniforms = { uFireMap: { value: fireGrid.tex }, uIsIce: { value: 0.0 }, uTime: { value: 0.0 } };
@@ -891,63 +637,8 @@ function emitSparks(pos, count = 14) {
   }
 }
 
-// --- Physics Matrix ---
-const REST_SPEED = 0.12;
-const SETTLE_ASSIST_AFTER = 7;
-const world = new CANNON.World();
-world.gravity.set(0, -30, 0);
-world.allowSleep = true;
-// More iterations let stacked polyhedra settle without jitter at the contact points.
-world.solver.iterations = 40;
-
-const physTableMats = {};
-const physDiceMats = {};
-const floorMaterial = new CANNON.Material('floor');
-const floorContacts = {};
-Object.keys(TABLE_SKINS_CFG).forEach(k => physTableMats[k] = new CANNON.Material('t_' + k));
-MAT_KEYS.forEach(k => {
-  physDiceMats[k] = new CANNON.Material('d_' + k);
-  floorContacts[k] = new CANNON.ContactMaterial(floorMaterial, physDiceMats[k]);
-  world.addContactMaterial(floorContacts[k]);
-});
-
-Object.entries(TABLE_SKINS_CFG).forEach(([sk, sc]) => {
-  MAT_KEYS.forEach(mk => {
-    const mc = DICE_MATERIALS_CFG[mk];
-    world.addContactMaterial(new CANNON.ContactMaterial(physTableMats[sk], physDiceMats[mk], {
-      friction: (sc.friction + mc.friction) * 0.5,
-      restitution: Math.min(0.92, (sc.restitution + mc.restitution) * 0.55)
-    }));
-  });
-});
-MAT_KEYS.forEach((m1, i) => {
-  for (let j = i; j < MAT_KEYS.length; j++) {
-    const m2 = MAT_KEYS[j];
-    const c1 = DICE_MATERIALS_CFG[m1], c2 = DICE_MATERIALS_CFG[m2];
-    const contact = new CANNON.ContactMaterial(physDiceMats[m1], physDiceMats[m2], {
-      friction: (c1.friction + c2.friction) * 0.35,
-      restitution: Math.min(0.95, (c1.restitution + c2.restitution) * 0.6)
-    });
-    world.addContactMaterial(contact);
-  }
-});
-
-function addPlane(pos, euler, material = physTableMats.felt) {
-  const body = new CANNON.Body({ mass: 0, material, shape: new CANNON.Plane() });
-  body.position.set(...pos);
-  body.quaternion.setFromEuler(...euler);
-  world.addBody(body);
-  return body;
-}
-const floorBody = addPlane([0, 0, 0], [-Math.PI/2, 0, 0], floorMaterial);
-const wallBodies = [
-  addPlane([0, 0, -TABLE_D/2], [0, 0, 0]),
-  addPlane([0, 0,  TABLE_D/2], [0, Math.PI, 0]),
-  addPlane([-TABLE_W/2, 0, 0], [0, Math.PI/2, 0]),
-  addPlane([ TABLE_W/2, 0, 0], [0, -Math.PI/2, 0]),
-  addPlane([0, 10, 0], [Math.PI/2, 0, 0]),
-];
-
+// --- Physics and roll state ---
+const arena = createArena(fireGrid);
 const TEMPLATES = createAllTemplates();
 let currentSkin = 'oak';
 let currentMat = 'mix';
@@ -958,50 +649,9 @@ let pool = { K6: 1, K8: 1, K12: 1, K20: 1 };
 let modifier = 0;
 let rollModifier = 0;
 let activeDice = [];
-let rolling = false, settleTimer = 0, shakeAmp = 0;
-let rollStartedAt = 0;
+let shakeAmp = 0;
 const history = [];
 const resultEl = document.getElementById('result');
-const elementForce = new CANNON.Vec3();
-
-function windGust(time) { return 0.55 + 0.45 * Math.sin(time * 2.1) * Math.cos(time * 0.9); }
-
-world.addEventListener('preStep', () => {
-  const time = world.time;
-  const canApplyForces = rolling && time - rollStartedAt < SETTLE_ASSIST_AFTER;
-  const gust = windOn ? windGust(time) : 0;
-  for (const { body } of activeDice) {
-    const inSand = sandOn && body.position.y < 1;
-    body.linearDamping = inSand ? 0.72 : 0.01;
-    body.angularDamping = inSand ? 0.78 : 0.01;
-    if (!canApplyForces || body.sleepState === CANNON.Body.SLEEPING) continue;
-
-    const airborne = THREE.MathUtils.smoothstep(body.position.y, 0.85, 1.7);
-    if (windOn) {
-      const factor = Math.max(airborne, 0.4 * THREE.MathUtils.smoothstep(body.velocity.length(), 0.15, 1.4));
-      elementForce.set((11 + gust * 14) * factor, 0, Math.sin(time * 3) * 2.5 * factor);
-      body.applyForce(elementForce);
-    }
-    if (body.position.y < 2.8) {
-      const { flame } = fireGrid.sampleWorld(body.position.x, body.position.z);
-      if (flame > 0.25) {
-        elementForce.set(gust * 6 * flame, flame * 14, 0);
-        body.applyForce(elementForce);
-      }
-    }
-  }
-});
-
-world.addEventListener('postStep', () => {
-  if (!rolling || world.time - rollStartedAt < SETTLE_ASSIST_AFTER) return;
-  // Damp residual motion in long rolls, especially when several dice are stacked.
-  for (const { body } of activeDice) {
-    body.velocity.scale(0.45, body.velocity);
-    body.angularVelocity.scale(0.45, body.angularVelocity);
-  }
-});
-
-function formatModifier(value) { return value >= 0 ? `+${value}` : String(value); }
 
 function formatRange(values) {
   if (!values.length) return '—';
@@ -1011,7 +661,7 @@ function formatRange(values) {
 }
 
 function updateTelemetry() {
-  const contacts = activeDice.map(({ body }) => world.getContactMaterial(floorMaterial, body.material));
+  const contacts = activeDice.map(({ body }) => arena.floorContact(body));
   document.getElementById('telMass').textContent = formatRange(activeDice.map(({ body }) => body.mass));
   document.getElementById('telRest').textContent = formatRange(contacts.map(contact => contact.restitution));
   document.getElementById('telFric').textContent = formatRange(contacts.map(contact => contact.friction));
@@ -1020,14 +670,7 @@ function updateTelemetry() {
 function applyEnvironment() {
   const sc = TABLE_SKINS_CFG[currentSkin];
 
-  for (const matKey of MAT_KEYS) {
-    const material = DICE_MATERIALS_CFG[matKey];
-    const contact = floorContacts[matKey];
-    const friction = (sc.friction + material.friction) * 0.5 + (sandOn ? 0.35 : 0);
-    const restitution = Math.min(0.92, (sc.restitution + material.restitution) * 0.55);
-    contact.friction = friction * (rainOn ? 0.45 : 1);
-    contact.restitution = restitution * (sandOn ? 0.15 : 1) * (rainOn ? 0.85 : 1);
-  }
+  arena.setEnvironment(currentSkin, { rain: rainOn, sand: sandOn, wind: windOn });
 
   tableMaterial.map = tableTextures[currentSkin];
   tableMaterial.roughness = rainOn ? Math.min(0.18, sc.roughness * 0.35) : sandOn ? 0.97 : sc.roughness;
@@ -1035,7 +678,6 @@ function applyEnvironment() {
   tableMaterial.clearcoat = rainOn ? 1 : sandOn ? 0 : sc.clearcoat;
   tableUniforms.uIsIce.value = currentSkin === 'ice' ? 1 : 0;
   tableMaterial.needsUpdate = true;
-  wallBodies.forEach(body => { body.material = physTableMats[currentSkin]; });
   sandOverlay.visible = sandOn;
   sandOverlay.material.opacity = sandOn ? 0.72 : 0;
   sandPoints.visible = sandOn;
@@ -1065,13 +707,13 @@ function renderPoolUI() {
 }
 
 function rebuildDice() {
-  if (rolling) {
-    rolling = false;
+  if (arena.rolling) {
+    arena.cancelRoll();
     resultEl.textContent = 'Wynik: —';
   }
   for (const { mesh, body, matKey } of activeDice) {
     scene.remove(mesh);
-    world.removeBody(body);
+    arena.removeDie(body);
     if (matKey === 'metal') mesh.material.forEach(material => material.dispose());
   }
   activeDice = [];
@@ -1082,15 +724,11 @@ function rebuildDice() {
     for (let i = 0; i < count; i++) {
       const mk = currentMat === 'mix' ? MAT_KEYS[idx % MAT_KEYS.length] : currentMat;
       idx++;
-      const mcfg = DICE_MATERIALS_CFG[mk];
-      const materials = tpl.getMaterials(mk);
+      const materials = tpl.getMaterials(mk, makeFacePBR);
       const mesh = new THREE.Mesh(tpl.geom, mk === 'metal' ? materials.map(material => material.clone()) : materials);
       mesh.castShadow = true; mesh.receiveShadow = true;
       scene.add(mesh);
-      const body = new CANNON.Body({
-        mass: mcfg.mass, material: physDiceMats[mk], shape: tpl.shape,
-      sleepSpeedLimit: REST_SPEED, sleepTimeLimit: 0.32
-      });
+      const body = arena.addDie(tpl.shape, mk);
       let lastHit = 0;
       body.addEventListener('collide', e => {
         const now = performance.now();
@@ -1099,10 +737,10 @@ function rebuildDice() {
         if (v > 1.1) {
           lastHit = now;
           playMaterialSound(v, mk, currentSkin);
-          if (sandOn && e.body === floorBody) {
+          if (sandOn && e.body === arena.floorBody) {
             spawnSandSplash(body.position, Math.min(28, Math.floor(v * 3)));
           }
-          if (mk === 'obsidian' && v > 5 && e.body === floorBody) {
+          if (mk === 'obsidian' && v > 5 && e.body === arena.floorBody) {
             fireGrid.igniteWorld(body.position.x, body.position.z, 0.7, 0.9, currentSkin === 'stone' ? 0.2 : 0);
             emitSparks(body.position, 10);
           }
@@ -1112,7 +750,6 @@ function rebuildDice() {
           }
         }
       });
-      world.addBody(body);
       activeDice.push({ type, tpl, mesh, body, matKey: mk, heat: 0, onFire: false });
     }
   });
@@ -1122,9 +759,8 @@ function rebuildDice() {
 function beginRoll(continueCurrentRoll = false) {
   ensureAudio();
   updateAmbientAudio();
-  if (!continueCurrentRoll || !rolling) rollModifier = modifier;
-  rolling = true; settleTimer = 0;
-  rollStartedAt = world.time;
+  if (!continueCurrentRoll || !arena.rolling) rollModifier = modifier;
+  arena.beginRoll();
   resultEl.className = 'result-pill';
   resultEl.textContent = 'Toczy się...';
 }
@@ -1134,18 +770,13 @@ function canBurn(material) { return material !== 'metal' && material !== 'obsidi
 function rollPool(dirX = 0, dirZ = 0) {
   if (!activeDice.length) return;
   beginRoll();
-  activeDice.forEach((d, idx) => {
-    const col = idx % 4, row = Math.floor(idx / 4);
-    d.body.wakeUp();
-    d.body.position.set((col - 1.5) * 1.5, 3.8 + row * 1.3, 2.2 + (Math.random()-0.5)*0.6);
-    d.body.quaternion.setFromEuler(Math.random()*6, Math.random()*6, Math.random()*6);
-    d.body.velocity.set(dirX || (Math.random()-0.5)*9, 2 + Math.random()*2.5, dirZ || (-7 - Math.random()*5));
-    d.body.angularVelocity.set((Math.random()-0.5)*22, (Math.random()-0.5)*22, (Math.random()-0.5)*22);
-    if (flamingRoll) {
-      d.heat = 1;
-      d.onFire = canBurn(d.matKey);
+  arena.launchDice(dirX, dirZ);
+  if (flamingRoll) {
+    for (const die of activeDice) {
+      die.heat = 1;
+      die.onFire = canBurn(die.matKey);
     }
-  });
+  }
 }
 
 function shakeTable() {
@@ -1159,57 +790,19 @@ function shakeTable() {
   });
 }
 
-function readDie(d) {
-  if (d.type === 'K4') {
-    let bestY = -999, val = 1;
-    d.tpl.verts.forEach((v, i) => {
-      const wy = v.clone().applyQuaternion(d.mesh.quaternion).y;
-      if (wy > bestY) { bestY = wy; val = d.tpl.k4VertexVals[i]; }
-    });
-    return { label: String(val), num: val };
-  }
-  const up = new THREE.Vector3(0, 1, 0);
-  let best = -2, label = '1';
-  for (const fn of d.tpl.faceNormals) {
-    const dp = fn.n.clone().applyQuaternion(d.mesh.quaternion).dot(up);
-    if (dp > best) { best = dp; label = fn.label; }
-  }
-  return { label, num: Number(label) };
-}
-
 function finalizeRoll() {
-  const results = activeDice.map(d => ({ type: d.type, position: d.mesh.position, ...readDie(d) }));
-  const modText = rollModifier === 0 ? '' : formatModifier(rollModifier);
-  let display = '', total = 0, cls = 'result-pill';
-
-  // Special K100 check (exactly 1 K% + 1 K10)
-  if (results.length === 2 && results.some(r => r.type === 'K%') && results.some(r => r.type === 'K10')) {
-    const { num: pct, label: tens } = results.find(r => r.type === 'K%');
-    const unit = results.find(r => r.type === 'K10').num;
-    const k100 = (pct + unit) || 100;
-    total = k100 + rollModifier;
-    const adjustment = modText ? ` → ${k100}${modText}` : '';
-    display = `K100: ${total} (${tens}+${unit}${adjustment})`;
-  } else {
-    const sum = results.reduce((a, r) => a + r.num, 0);
-    total = sum + rollModifier;
-    display = `Suma: ${total}${modText ? ` (${sum}${modText})` : ''}`;
-    const criticalHits = results.filter(r => r.type === 'K20' && r.num === 20);
-    if (criticalHits.length) {
-      display += ' ★ KRYTYK!';
-      cls += ' crit';
-      for (const { position } of criticalHits) {
-        fireGrid.igniteWorld(position.x, position.z, 2.2, 1, currentSkin === 'stone' ? 0.4 : 0, 0.9);
-      }
-    }
-    else if (results.some(r => r.type === 'K20' && r.num === 1)) { display += ' 💀 PECH!'; cls += ' fumble'; }
+  const results = activeDice.map(die => ({
+    type: die.type,
+    position: die.mesh.position,
+    ...readDie(die.type, die.tpl, die.mesh.quaternion),
+  }));
+  const { display, outcome, criticalHits, entry } = summarizeRoll(results, rollModifier);
+  for (const { position } of criticalHits) {
+    fireGrid.igniteWorld(position.x, position.z, 2.2, 1, currentSkin === 'stone' ? 0.4 : 0, 0.9);
   }
-  resultEl.className = cls;
+  resultEl.className = outcome ? `result-pill ${outcome}` : 'result-pill';
   resultEl.textContent = display;
-
-  const notation = DICE_TYPES.filter(t => pool[t] > 0).map(t => `${pool[t]}${t}`).join('+') + modText;
-  history.unshift({ notation, total, detail: results.map(r => `${r.type}:${r.label}`).join(', ') });
-  if (history.length > 10) history.pop();
+  recordRoll(history, entry);
   document.getElementById('historyList').innerHTML = history.map(h =>
     `<li><div class="h-top"><span>${h.notation}</span><span>= ${h.total}</span></div><div class="h-sub">${h.detail}</div></li>`
   ).join('');
@@ -1460,29 +1053,16 @@ function animate(now) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   const t = now * 0.001;
-  const windX = windOn ? windGust(world.time) : 0;
+  const windX = windOn ? windGust(arena.time) : 0;
   tableUniforms.uTime.value = t;
   flameMat.uniforms.uTime.value = t;
   flameMat.uniforms.uWindX.value = windX;
-  world.step(1/60, dt, 4);
-
-  let allSlow = true;
-  for (const d of activeDice) {
-    d.mesh.position.copy(d.body.position);
-    d.mesh.quaternion.copy(d.body.quaternion);
-    if (d.body.velocity.length() > REST_SPEED || d.body.angularVelocity.length() > REST_SPEED) allSlow = false;
+  const settled = arena.advance(dt);
+  for (const { mesh, body } of activeDice) {
+    mesh.position.copy(body.position);
+    mesh.quaternion.copy(body.quaternion);
   }
-  if (rolling) {
-    if (allSlow) {
-      settleTimer += dt;
-      // Accept the first quiet step of a long roll if contact jitter keeps interrupting the timer.
-      if (settleTimer > 0.25 || world.time - rollStartedAt >= 12) {
-        rolling = false;
-        for (const { body } of activeDice) body.sleep();
-        finalizeRoll();
-      }
-    } else settleTimer = 0;
-  }
+  if (settled) finalizeRoll();
 
   fireElapsed += dt;
   if (fireElapsed >= 0.05) {

@@ -31,8 +31,21 @@ npm run dev
 
 Otwórz [localhost:5173](http://localhost:5173) w przeglądarce z obsługą WebGL. `npm run build` zapisuje gotową stronę z zależnościami w `dist/`.
 
+## Testy
+
+`npm test` uruchamia testy jednostkowe i integracyjne. Można je uruchomić osobno poleceniami `npm run test:unit` i `npm run test:integration`.
+
+Testy E2E używają Chromium i sprawdzają build pod ścieżką `/dice-roll-simulator/`, taką jak na GitHub Pages.
+
+```sh
+npx playwright install --only-shell chromium
+npm run test:e2e
+```
+
+Jeśli w Linuksie brakuje bibliotek systemowych Chromium, dodaj `--with-deps` do polecenia instalacji przeglądarki.
+
 ## GitHub Pages
 
-GitHub Actions sprawdza build w pull requestach do `main` i publikuje `dist/` po zmianach na `main`. Źródłem publikacji w **Settings → Pages** jest **GitHub Actions**. [Symulator na GitHub Pages](https://adixt.github.io/dice-roll-simulator/)
+GitHub Actions uruchamia wszystkie trzy grupy testów w pull requestach do `main` i po zmianach na `main`. Po przejściu testów na `main` publikuje sprawdzony build z `dist/`. W razie błędu E2E raport uruchomienia zawiera artefakt `playwright-results` ze śladem Playwright. [Symulator na GitHub Pages](https://adixt.github.io/dice-roll-simulator/)
 
-Dependabot co tydzień sprawdza wersje zależności npm i akcji GitHub. Jego pull requesty przechodzą ten sam build.
+Dependabot co tydzień sprawdza wersje zależności npm i akcji GitHub. Jego pull requesty przechodzą te same testy.
