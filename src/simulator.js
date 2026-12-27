@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createArena, windGust } from './arena.js';
+import { createArena, initArenaPhysics, windGust } from './arena.js';
 import { createSoundEngine } from './audio/sound-engine.js';
 import { DEFAULT_POOL, FIRE_GRID_SIZE, TABLE_D, TABLE_W } from './config.js';
 import {
@@ -21,9 +21,9 @@ import { makeFacePBR } from './render/textures.js';
 import { recordRoll, summarizeRoll } from './roll-result.js';
 import { createHudController } from './ui/hud-controller.js';
 
-export function createSimulator({ doc = document, win = window } = {}) {
+export async function createSimulator({ doc = document, win = window } = {}) {
+  await initArenaPhysics();
   const fireGrid = new FireGrid(FIRE_GRID_SIZE, TABLE_W, TABLE_D);
-  const arena = createArena(fireGrid);
   const templates = createAllTemplates();
   const stage = createSceneStage(fireGrid, doc.body);
   const effects = createEffectsManager(stage.scene, fireGrid, stage);
@@ -33,6 +33,7 @@ export function createSimulator({ doc = document, win = window } = {}) {
   let currentMat = 'mix';
   let torchMode = true;
   let flamingRoll = false;
+  let thermalView = false;
   let windOn = false;
   let rainOn = false;
   let sandOn = false;
@@ -41,8 +42,32 @@ export function createSimulator({ doc = document, win = window } = {}) {
   let modifier = 0;
   let rollModifier = 0;
   let activeDice = [];
+  let lostDice = 0;
   let shakeAmp = 0;
   const history = [];
+  const arena = createArena(fireGrid, {
+    onImpact(body, strength, hitTable) {
+      const die = activeDice.find(item => item.body === body);
+      if (!die || arena.time - die.lastHit < 0.045) return;
+      die.lastHit = arena.time;
+      const position = body.translation();
+      const { matKey } = die;
+      sound.playImpact({ strength, matKey, skinKey: currentSkin, rainOn, sandOn });
+      if (sandOn && hitTable) effects.spawnSandSplash(position, Math.min(28, Math.floor(strength * 3)));
+      if (matKey === 'obsidian' && strength > 5 && hitTable) {
+        fireGrid.igniteWorld(position.x, position.z, 0.7, 0.9, currentSkin === 'stone' ? 0.2 : 0);
+        effects.emitSparks(position, 10);
+      }
+      if (matKey === 'metal' && strength > 4.5) {
+        shakeAmp = Math.min(0.32, shakeAmp + strength * 0.018);
+        effects.emitSparks(position, 14);
+      }
+    },
+    onLost() {
+      hud.renderLostDice(++lostDice);
+      sound.playAbyssDrop();
+    },
+  });
 
   function syncAmbientAudio(windStrength = 0.5) {
     sound.updateAmbient({ fireCoverage, rainOn, windOn, windStrength });
@@ -51,15 +76,15 @@ export function createSimulator({ doc = document, win = window } = {}) {
   function updateTelemetry() {
     const contacts = activeDice.map(({ body }) => arena.floorContact(body));
     hud.renderTelemetry({
-      mass: formatTelemetryRange(activeDice.map(({ body }) => body.mass)),
+      mass: formatTelemetryRange(activeDice.map(({ body }) => body.mass())),
       restitution: formatTelemetryRange(contacts.map(contact => contact.restitution)),
       friction: formatTelemetryRange(contacts.map(contact => contact.friction)),
     });
   }
 
-  function updateFireStats(burning, damaged) {
-    fireCoverage = burning;
-    hud.renderFireStats(burning, damaged);
+  function updateFireStats(stats) {
+    fireCoverage = stats.burnPct;
+    hud.renderFireStats(stats);
   }
 
   function applyEnvironment() {
@@ -72,6 +97,8 @@ export function createSimulator({ doc = document, win = window } = {}) {
 
   function resetFire() {
     fireGrid.reset(currentSkin);
+    arena.syncSlab(true);
+    stage.syncSlab();
     for (const die of activeDice) {
       die.heat = 0;
       die.onFire = false;
@@ -80,7 +107,7 @@ export function createSimulator({ doc = document, win = window } = {}) {
       }
     }
     effects.resetFireEffects();
-    updateFireStats(0, 0);
+    updateFireStats({ burnPct: 0, charPct: 0, holePct: 0, maxTempC: 22 });
     syncAmbientAudio();
   }
 
@@ -95,6 +122,8 @@ export function createSimulator({ doc = document, win = window } = {}) {
       if (matKey === 'metal') mesh.material.forEach(material => material.dispose());
     }
     activeDice = [];
+    lostDice = 0;
+    hud.renderLostDice(lostDice);
     let idx = 0;
     DICE_TYPES.forEach(type => {
       const count = pool[type] || 0;
@@ -110,29 +139,8 @@ export function createSimulator({ doc = document, win = window } = {}) {
         mesh.receiveShadow = true;
         stage.scene.add(mesh);
 
-        const body = arena.addDie(tpl.shape, mk);
-        let lastHit = 0;
-        body.addEventListener('collide', e => {
-          const now = performance.now();
-          if (now - lastHit < 45) return;
-          const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
-          if (v > 1.1) {
-            lastHit = now;
-            sound.playImpact({ strength: v, matKey: mk, skinKey: currentSkin, rainOn, sandOn });
-            if (sandOn && e.body === arena.floorBody) {
-              effects.spawnSandSplash(body.position, Math.min(28, Math.floor(v * 3)));
-            }
-            if (mk === 'obsidian' && v > 5 && e.body === arena.floorBody) {
-              fireGrid.igniteWorld(body.position.x, body.position.z, 0.7, 0.9, currentSkin === 'stone' ? 0.2 : 0);
-              effects.emitSparks(body.position, 10);
-            }
-            if (mk === 'metal' && v > 4.5) {
-              shakeAmp = Math.min(0.32, shakeAmp + v * 0.018);
-              effects.emitSparks(body.position, 14);
-            }
-          }
-        });
-        activeDice.push({ type, tpl, mesh, body, matKey: mk, heat: 0, onFire: false });
+        const body = arena.addDie(tpl.hull, mk);
+        activeDice.push({ type, tpl, mesh, body, matKey: mk, heat: 0, onFire: false, lastHit: -Infinity });
       }
     });
     updateTelemetry();
@@ -150,6 +158,8 @@ export function createSimulator({ doc = document, win = window } = {}) {
     if (!activeDice.length) return;
     beginRoll();
     arena.launchDice(dirX, dirZ);
+    lostDice = 0;
+    hud.renderLostDice(lostDice);
     if (flamingRoll) {
       for (const die of activeDice) {
         die.heat = 1;
@@ -159,18 +169,18 @@ export function createSimulator({ doc = document, win = window } = {}) {
   }
 
   function shakeTable() {
-    if (!activeDice.length) return;
+    if (activeDice.length === lostDice) return;
     beginRoll(true);
     shakeAmp = 0.35;
     arena.shakeDice();
   }
 
   function finalizeRoll() {
-    const results = activeDice.map(die => ({
+    const results = activeDice.map(die => arena.isLost(die.body) ? { type: die.type, lost: true } : {
       type: die.type,
       position: die.mesh.position,
       ...readDie(die.type, die.tpl, die.mesh.quaternion),
-    }));
+    });
     const { display, outcome, criticalHits, entry } = summarizeRoll(results, rollModifier);
     for (const { position } of criticalHits) {
       fireGrid.igniteWorld(position.x, position.z, 2.2, 1, currentSkin === 'stone' ? 0.4 : 0, 0.9);
@@ -182,7 +192,8 @@ export function createSimulator({ doc = document, win = window } = {}) {
 
   function updateDiceHeat(dt) {
     for (const die of activeDice) {
-      const { x, y, z } = die.body.position;
+      if (arena.isLost(die.body)) continue;
+      const { x, y, z } = die.body.translation();
       const { temp } = fireGrid.sampleWorld(x, z);
       const next = updateDieHeatState(die, { dt, groundTemp: temp, y, rainOn });
       die.heat = next.heat;
@@ -223,6 +234,11 @@ export function createSimulator({ doc = document, win = window } = {}) {
       flamingRoll = !flamingRoll;
       sound.ensureStarted();
       return flamingRoll;
+    },
+    onToggleThermalView() {
+      thermalView = !thermalView;
+      stage.setThermalView(thermalView);
+      return thermalView;
     },
     onToggleWind() {
       windOn = !windOn;
@@ -284,12 +300,13 @@ export function createSimulator({ doc = document, win = window } = {}) {
     onResize: (width, height) => stage.resize(width, height),
   });
 
-  attachPointerController(stage.renderer.domElement, {
+  const pointer = attachPointerController(stage.renderer.domElement, {
     camera: stage.camera,
     tableTop: stage.tableTop,
-    getActiveDice: () => activeDice,
+    getActiveDice: () => activeDice.filter(die => !arena.isLost(die.body)),
     isTorchMode: () => torchMode,
     onIgnite(point) {
+      if (Math.abs(point.x) > TABLE_W / 2 || Math.abs(point.z) > TABLE_D / 2) return;
       sound.ensureStarted();
       fireGrid.igniteWorld(point.x, point.z, 0.85, 1, currentSkin === 'stone' ? 0.35 : 0);
       if (currentSkin === 'ice' && Math.random() < 0.25) {
@@ -325,8 +342,9 @@ export function createSimulator({ doc = document, win = window } = {}) {
 
     const settled = arena.advance(dt);
     for (const { mesh, body } of activeDice) {
-      mesh.position.copy(body.position);
-      mesh.quaternion.copy(body.quaternion);
+      mesh.visible = !arena.isLost(body);
+      mesh.position.copy(body.translation());
+      mesh.quaternion.copy(body.rotation());
     }
     if (settled) finalizeRoll();
 
@@ -334,20 +352,21 @@ export function createSimulator({ doc = document, win = window } = {}) {
     let fireSteps = 0;
     let latestStats = null;
     while (fireElapsed >= 0.05 && fireSteps < 5) {
+      pointer.updateTorch();
       updateDiceHeat(0.05);
       latestStats = fireGrid.step(0.05, currentSkin, windX, rainOn, sandOn);
       fireElapsed -= 0.05;
       fireSteps++;
     }
     if (latestStats) {
-      updateFireStats(latestStats.burnPct, latestStats.charPct);
+      updateFireStats(latestStats);
+      stage.syncSlab();
       syncAmbientAudio(windX);
-      effects.updateFlames(t, activeDice);
+      effects.updateFlames(t, activeDice, currentSkin === 'ice');
     }
 
     effects.updateParticles(dt, { rainOn, windOn, windX });
-    shakeAmp = stage.updateCameraShake(shakeAmp);
-    stage.render();
+    shakeAmp = stage.render(shakeAmp);
   }
 
   win.requestAnimationFrame(animate);

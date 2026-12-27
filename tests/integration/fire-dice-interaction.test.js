@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createArena, TABLE_D, TABLE_W } from '../../src/arena.js';
+import { createArena, initArenaPhysics, TABLE_D, TABLE_W } from '../../src/arena.js';
 import { canDieBurn, updateDieHeatState } from '../../src/dice-pool.js';
 import { createAllTemplates } from '../../src/dice.js';
 import { FireGrid } from '../../src/fire-grid.js';
 import { summarizeRoll } from '../../src/roll-result.js';
+
+await initArenaPhysics();
 
 const STEP = 1 / 60;
 
@@ -15,12 +17,13 @@ function seededRandom(seed) {
   };
 }
 
-test('flaming roll heats and chars oak where burning dice land', () => {
+test('flaming roll heats and chars oak where burning dice land', t => {
   const random = seededRandom(42);
   const grid = new FireGrid(64, TABLE_W, TABLE_D, random);
   const arena = createArena(grid);
+  t.after(() => arena.dispose());
   const templates = createAllTemplates();
-  const body = arena.addDie(templates.K6.shape, 'acrylic');
+  const body = arena.addDie(templates.K6.hull, 'acrylic');
   const die = { matKey: 'acrylic', heat: 1, onFire: canDieBurn('acrylic'), body };
 
   grid.reset('oak');
@@ -32,7 +35,7 @@ test('flaming roll heats and chars oak where burning dice land', () => {
   for (let frame = 0; frame < 6 * 60; frame++) {
     arena.advance(STEP);
     if (frame % 3 === 0) {
-      const { x, y, z } = die.body.position;
+      const { x, y, z } = die.body.translation();
       const next = updateDieHeatState(die, { dt: 0.05, groundTemp: grid.sampleWorld(x, z).temp, y, rainOn: false });
       die.heat = next.heat;
       die.onFire = next.onFire;

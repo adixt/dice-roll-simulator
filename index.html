@@ -3,14 +3,16 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Rzut Kością 3D — v7 Symulacja Ognia FireGrid 64x64</title>
+<title>Rzut Kością 3D — v8 Rapier3D, wypalane otwory i termowizja</title>
 <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
+<div id="loading" role="status">Ładowanie silnika fizyki Rapier3D (WASM)…</div>
 <div class="hud-top">
   <div class="elem-bar" role="group" aria-label="Ogień i żywioły">
     <button class="btn-pill active" id="btnTorch" aria-pressed="true">🔥 Pochodnia</button>
     <button class="btn-pill" id="btnFlamingRoll" aria-pressed="false">☄️ Płonący rzut</button>
+    <button class="btn-pill flir" id="btnFlir" aria-pressed="false">🌡️ Termowizja</button>
     <button class="btn-pill" id="btnResetTable">🧹 Odnów stół</button>
     <button class="btn-pill wind" id="togWind" aria-pressed="false">💨 Wiatr</button>
     <button class="btn-pill cool" id="togRain" aria-pressed="false">🌧️ Deszcz</button>
@@ -58,6 +60,9 @@
       <h4>Ogień</h4>
       <div class="stat-line"><span>Płonący obszar</span><strong id="stBurn">0%</strong></div>
       <div class="stat-line"><span>Zwęglenie / Topn.</span><strong id="stChar">0%</strong></div>
+      <div class="stat-line"><span>Dziury na wylot</span><strong id="stHoles">0.0%</strong></div>
+      <div class="stat-line"><span>Maks. temp.</span><strong id="stTemp">22°C</strong></div>
+      <div class="stat-line"><span>W przepaści</span><strong id="stLost">0</strong></div>
       <h4>Telemetria Fizyki</h4>
       <div class="telemetry">
         <div><span>Masa</span><strong id="telMass">—</strong></div>
@@ -80,7 +85,7 @@
       <button class="btn-roll" id="btnRoll">🎲 RZUĆ (Spacja)</button>
       <button class="btn-shake" id="btnShake">📳 Wstrząśnij (W)</button>
     </div>
-    <div class="hint">Pochodnia lub Shift + przeciągnięcie podpala blat • Wyłącz Pochodnię, aby rzucać gestem i pstrykać kości</div>
+    <div class="hint">Przytrzymaj Pochodnię, aby wypalić otwór • Wyłącz Pochodnię, aby rzucać gestem i pstrykać kości • PPM lub Alt + LPM obraca kamerę</div>
   </div>
 </div>
 

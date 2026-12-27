@@ -27,10 +27,10 @@ test('K4 uses the upper vertex rather than a face normal', () => {
 });
 
 test('K12 has twelve planar pentagons and opposite faces sum to thirteen', () => {
-  const { shape, verts, faceNormals } = templates.K12;
-  assert.equal(shape.faces.length, 12);
+  const { faces, verts, faceNormals } = templates.K12;
+  assert.equal(faces.length, 12);
   assert.equal(verts.length, 20);
-  for (const [index, face] of shape.faces.entries()) {
+  for (const [index, face] of faces.entries()) {
     assert.equal(new Set(face).size, 5);
     const { n, label } = faceNormals[index];
     const planeOffset = n.dot(verts[face[0]]);

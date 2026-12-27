@@ -11,8 +11,11 @@ export function attachPointerController(canvas, {
 }) {
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
+  const tablePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const tablePoint = new THREE.Vector3();
   let pointerDownPos = null;
   let firePointer = null;
+  let firePosition = null;
 
   function aimAtPointer(event) {
     const bounds = canvas.getBoundingClientRect();
@@ -24,16 +27,19 @@ export function attachPointerController(canvas, {
   }
 
   function igniteAtPointer(event) {
+    if (camera.position.y <= 0) return;
     aimAtPointer(event);
     const [hit] = raycaster.intersectObject(tableTop);
-    if (hit) onIgnite(hit.point);
+    if (hit?.face.normal.y >= 0) onIgnite(hit.point);
+    else if (raycaster.ray.intersectPlane(tablePlane, tablePoint)) onIgnite(tablePoint);
   }
 
   function onPointerDown(e) {
-    if (!e.isPrimary || e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0 || e.altKey) return;
     canvas.setPointerCapture(e.pointerId);
     if (isTorchMode() || e.shiftKey) {
       firePointer = e.pointerId;
+      firePosition = e;
       igniteAtPointer(e);
       return;
     }
@@ -41,15 +47,23 @@ export function attachPointerController(canvas, {
   }
 
   function onPointerMove(e) {
-    if (firePointer === e.pointerId) igniteAtPointer(e);
+    if (firePointer === e.pointerId) {
+      firePosition = e;
+      igniteAtPointer(e);
+    }
   }
 
   function onLostPointerCapture() {
     firePointer = null;
+    firePosition = null;
     pointerDownPos = null;
   }
 
   function onPointerUp(e) {
+    if (firePointer === e.pointerId) {
+      firePointer = null;
+      firePosition = null;
+    }
     if (!pointerDownPos || !e.isPrimary) return;
     const dx = e.clientX - pointerDownPos.x;
     const dy = e.clientY - pointerDownPos.y;
@@ -78,10 +92,15 @@ export function attachPointerController(canvas, {
   canvas.addEventListener('lostpointercapture', onLostPointerCapture);
   canvas.addEventListener('pointerup', onPointerUp);
 
-  return function dispose() {
-    canvas.removeEventListener('pointerdown', onPointerDown);
-    canvas.removeEventListener('pointermove', onPointerMove);
-    canvas.removeEventListener('lostpointercapture', onLostPointerCapture);
-    canvas.removeEventListener('pointerup', onPointerUp);
+  return {
+    updateTorch() {
+      if (firePosition) igniteAtPointer(firePosition);
+    },
+    dispose() {
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('lostpointercapture', onLostPointerCapture);
+      canvas.removeEventListener('pointerup', onPointerUp);
+    },
   };
 }

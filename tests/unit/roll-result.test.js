@@ -72,3 +72,14 @@ test('history keeps the ten most recent entries in reverse chronological order',
   }
   assert.deepEqual(history.map(entry => entry.total), [12, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
 });
+
+test('lost dice appear in history and only surviving dice contribute to the roll', () => {
+  const partial = summarizeRoll([{ type: 'K10', num: 7, label: '7' }, { type: 'K%', lost: true }], 2);
+  assert.equal(partial.display, 'Suma: 9 (7+2) • 🕳️ PRZEPAŚĆ (1)');
+  assert.deepEqual(partial.entry, { notation: '1K10+1K%+2', total: 9, detail: 'K10:7, K%:🕳️' });
+
+  const allLost = summarizeRoll([{ type: 'K20', num: 20, lost: true }], -2);
+  assert.equal(allLost.display, '🕳️ PRZEPAŚĆ (1)');
+  assert.equal(allLost.entry.total, '—');
+  assert.deepEqual(allLost.criticalHits, []);
+});

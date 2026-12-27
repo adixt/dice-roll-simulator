@@ -95,3 +95,66 @@ test('sampleActiveFlames returns hotspots sorted descending and computes cluster
   assert.ok(Math.abs(leftCluster.x - (-3.5)) < 1.2);
   assert.ok(Math.abs(rightCluster.x - 3.0) < 1.2);
 });
+
+test('sustained heat dries oak before eroding it and preserves the anchors and stone', () => {
+  const grid = newGrid();
+  const [x, z] = grid.worldToCell(0, 0);
+  const center = z * grid.N + x;
+  const moisture = grid.moisture[center];
+  grid.igniteWorld(0, 0, 1.3, 1);
+  grid.step(0.05, 'oak', 0, false, false);
+  assert.ok(grid.moisture[center] < moisture);
+  assert.equal(grid.thickness[center], 1);
+
+  function heat(skin) {
+    let stats;
+    const cornerX = TABLE_W / 2 - 0.5;
+    const cornerZ = TABLE_D / 2 - 0.5;
+    for (let i = 0; i < 360; i++) {
+      grid.igniteWorld(0, 0, 1.3, 1);
+      grid.igniteWorld(cornerX, cornerZ, 1.2, 1);
+      stats = grid.step(0.05, skin, 0, false, false);
+    }
+    assert.equal(grid.surfaceHeight(cornerX, cornerZ), 0);
+    return stats;
+  }
+
+  const version = grid.surfaceVersion;
+  assert.ok(heat('oak').holePct > 0);
+  assert.equal(grid.surfaceHeight(0, 0), null);
+  assert.ok(grid.surfaceVersion > version);
+
+  grid.reset('stone');
+  const stone = heat('stone');
+  assert.equal(stone.holePct, 0);
+  assert.equal(stone.charPct, 0);
+  assert.ok(stone.maxTempC > 22);
+  assert.equal(grid.surfaceHeight(0, 0), 0);
+});
+
+test('openings create a chimney draft and a reset restores a cold, solid slab', () => {
+  const closed = newGrid();
+  const open = newGrid();
+  const x = 32, z = 32;
+  const index = z * open.N + x;
+  for (const grid of [closed, open]) {
+    grid.temp.fill(0.85);
+    grid.char[index] = 0.4;
+    grid.moisture[index] = 0;
+  }
+  open.thickness[index + 1] = open.surface[index + 1] = open.temp[index + 1] = 0;
+  closed.step(0.05, 'oak', 0, false, false);
+  const stats = open.step(0.05, 'oak', 0, false, false);
+  assert.ok(open.fuel[index] < closed.fuel[index]);
+  assert.ok(open.thickness[index] < closed.thickness[index]);
+  assert.equal(stats.holePct, 1 / (open.N * open.N));
+  assert.equal(open.sampleChimneys().length, 1);
+  assert.ok(stats.maxTempC > 22);
+
+  open.reset('ice');
+  assert.equal(open.surfaceHeight(...open.cellToWorld(x + 1, z)), 0);
+  assert.deepEqual(open.sampleChimneys(), []);
+  assert.deepEqual(open.step(0.05, 'ice', 0, false, false), {
+    burnPct: 0, charPct: 0, holePct: 0, maxTempC: 22,
+  });
+});

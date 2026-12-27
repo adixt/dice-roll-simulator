@@ -1,12 +1,26 @@
-import * as CANNON from 'cannon-es';
-import { MathUtils } from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import { Euler, MathUtils, Quaternion } from 'three';
 import { DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from './config.js';
+import { buildSlabGeometry } from './slab-geometry.js';
 
 export { DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W };
 
 const PHYSICS_STEP = 1 / 60;
 const REST_SPEED = 0.12;
 const SETTLE_ASSIST_AFTER = 5.5;
+const SLAB_REBUILD_INTERVAL = 0.14;
+const ABYSS_Y = -3.5;
+const DICE_GROUP = 1;
+const floorGroups = Object.fromEntries(MAT_KEYS.map((key, index) => [key, 1 << (index + 1)]));
+const wallGroup = 1 << (MAT_KEYS.length + 1);
+const groups = (membership, filter) => (membership << 16) | filter;
+const speed = ({ x, y, z }) => Math.hypot(x, y, z);
+let rapierReady;
+
+export function initArenaPhysics() {
+  rapierReady ??= RAPIER.init();
+  return rapierReady;
+}
 
 export function windGust(time) {
   return 0.55 + 0.45 * Math.sin(time * 2.1) * Math.cos(time * 0.9);
@@ -23,202 +37,249 @@ export function computeFloorContactProps(skin, matKey, { rain = false, sand = fa
   };
 }
 
-function createContactMaterials(world) {
-  const floorMaterial = new CANNON.Material('floor');
-  const diceMaterials = {};
-  const floorContacts = {};
-  const wallMaterials = {};
-
-  for (const key of MAT_KEYS) {
-    diceMaterials[key] = new CANNON.Material(`d_${key}`);
-    floorContacts[key] = new CANNON.ContactMaterial(floorMaterial, diceMaterials[key]);
-    world.addContactMaterial(floorContacts[key]);
-  }
-  for (const [skin, surface] of Object.entries(TABLE_SKINS_CFG)) {
-    wallMaterials[skin] = new CANNON.Material(`t_${skin}`);
-    for (const key of MAT_KEYS) {
-      const { friction, restitution } = DICE_MATERIALS_CFG[key];
-      world.addContactMaterial(new CANNON.ContactMaterial(wallMaterials[skin], diceMaterials[key], {
-        friction: (surface.friction + friction) * 0.5,
-        restitution: Math.min(0.92, (surface.restitution + restitution) * 0.55),
-      }));
-    }
-  }
-  for (const [index, first] of MAT_KEYS.entries()) {
-    for (const second of MAT_KEYS.slice(index)) {
-      const a = DICE_MATERIALS_CFG[first];
-      const b = DICE_MATERIALS_CFG[second];
-      world.addContactMaterial(new CANNON.ContactMaterial(diceMaterials[first], diceMaterials[second], {
-        friction: (a.friction + b.friction) * 0.35,
-        restitution: Math.min(0.95, (a.restitution + b.restitution) * 0.6),
-      }));
-    }
-  }
-
-  return { floorMaterial, diceMaterials, floorContacts, wallMaterials };
+function dieFriction(matKey) {
+  return DICE_MATERIALS_CFG[matKey].friction * 0.7;
 }
 
-function createTableBoundaries(world, floorMaterial, defaultWallMaterial) {
-  function addPlane(position, rotation, material) {
-    const body = new CANNON.Body({ mass: 0, material, shape: new CANNON.Plane() });
-    body.position.set(...position);
-    body.quaternion.setFromEuler(...rotation);
-    world.addBody(body);
-    return body;
-  }
+function dieRestitution(matKey) {
+  return Math.min(0.95, DICE_MATERIALS_CFG[matKey].restitution * 1.2);
+}
 
-  const floorBody = addPlane([0, 0, 0], [-Math.PI / 2, 0, 0], floorMaterial);
+export function createArena(fireGrid, { onImpact, onLost } = {}) {
+  const world = new RAPIER.World({ x: 0, y: -30, z: 0 });
+  const events = new RAPIER.EventQueue(true);
+  world.timestep = PHYSICS_STEP;
+  world.numSolverIterations = 12;
+  world.maxCcdSubsteps = 2;
+
+  const slabBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  const floorColliders = new Map();
+  const floorHandles = new Set();
+  const floorContacts = Object.fromEntries(MAT_KEYS.map(key => [key, computeFloorContactProps('oak', key)]));
   const walls = [
-    addPlane([0, 0, -TABLE_D / 2], [0, 0, 0], defaultWallMaterial),
-    addPlane([0, 0, TABLE_D / 2], [0, Math.PI, 0], defaultWallMaterial),
-    addPlane([-TABLE_W / 2, 0, 0], [0, Math.PI / 2, 0], defaultWallMaterial),
-    addPlane([TABLE_W / 2, 0, 0], [0, -Math.PI / 2, 0], defaultWallMaterial),
-    addPlane([0, 10, 0], [Math.PI / 2, 0, 0], defaultWallMaterial),
-  ];
+    [[0, 0, -TABLE_D / 2], { x: 0, y: 0, z: 1 }],
+    [[0, 0, TABLE_D / 2], { x: 0, y: 0, z: -1 }],
+    [[-TABLE_W / 2, 0, 0], { x: 1, y: 0, z: 0 }],
+    [[TABLE_W / 2, 0, 0], { x: -1, y: 0, z: 0 }],
+    [[0, 10, 0], { x: 0, y: -1, z: 0 }],
+  ].map(([position, normal]) => world.createCollider(
+    new RAPIER.ColliderDesc(new RAPIER.HalfSpace(normal))
+      .setTranslation(...position).setCollisionGroups(groups(wallGroup, DICE_GROUP))
+  ));
 
-  return { floorBody, walls };
-}
-
-export function createArena(fireGrid) {
-  const world = new CANNON.World();
-  world.gravity.set(0, -30, 0);
-  world.allowSleep = true;
-  // Extra iterations let stacked polyhedra settle without jitter at the contact points.
-  world.solver.iterations = 40;
-
-  const { floorMaterial, diceMaterials, floorContacts, wallMaterials } = createContactMaterials(world);
-  const { floorBody, walls } = createTableBoundaries(world, floorMaterial, wallMaterials.felt);
-
-  const diceBodies = [];
-  const elementForce = new CANNON.Vec3();
-  let sandOn = false;
-  let windOn = false;
+  const dice = new Map();
+  const diceByCollider = new Map();
+  let time = 0;
+  let elapsed = 0;
   let rollStartedAt = null;
   let settleTimer = 0;
+  let lastSlabBuild = -Infinity;
+  let slabVersion = -1;
+  let sandOn = false;
+  let windOn = false;
 
-  world.addEventListener('preStep', () => {
-    const time = world.time;
-    const canApplyForces = rollStartedAt !== null && time - rollStartedAt < SETTLE_ASSIST_AFTER;
-    const gust = windOn ? windGust(time) : 0;
-    for (const body of diceBodies) {
-      const inSand = sandOn && body.position.y < 1;
-      body.linearDamping = inSand ? 0.72 : 0.01;
-      body.angularDamping = inSand ? 0.78 : 0.01;
-      if (!canApplyForces || body.sleepState === CANNON.Body.SLEEPING) continue;
+  function applyFloorContact(collider, key) {
+    const { Min, Max } = RAPIER.CoefficientCombineRule;
+    const { friction, restitution } = floorContacts[key];
+    collider.setFriction(friction);
+    collider.setFrictionCombineRule(friction >= dieFriction(key) ? Max : Min);
+    collider.setRestitution(restitution);
+    collider.setRestitutionCombineRule(restitution >= dieRestitution(key) ? Max : Min);
+  }
 
-      if (windOn) {
-        const airborne = MathUtils.smoothstep(body.position.y, 0.85, 1.7);
-        const factor = Math.max(airborne, 0.4 * MathUtils.smoothstep(body.velocity.length(), 0.15, 1.4));
-        elementForce.set((11 + gust * 14) * factor, 0, Math.sin(time * 3) * 2.5 * factor);
-        body.applyForce(elementForce);
-      }
-      if (body.position.y < 2.8) {
-        const { flame } = fireGrid.sampleWorld(body.position.x, body.position.z);
-        if (flame > 0.25) {
-          elementForce.set(gust * 6 * flame, flame * 14, 0);
-          body.applyForce(elementForce);
-        }
+  function syncSlab(force = false) {
+    if (slabVersion === fireGrid.surfaceVersion || (!force && time - lastSlabBuild < SLAB_REBUILD_INTERVAL)) return;
+    const { positions, indices } = buildSlabGeometry(fireGrid);
+    for (const collider of floorColliders.values()) world.removeCollider(collider, false);
+    floorColliders.clear();
+    floorHandles.clear();
+
+    if (indices.length) {
+      // Each material sees only its own copy of the slab, so weather can keep the
+      // exact floor contact coefficients while dice still collide with each other.
+      for (const key of MAT_KEYS) {
+        const desc = RAPIER.ColliderDesc.trimesh(positions, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
+          .setCollisionGroups(groups(floorGroups[key], DICE_GROUP));
+        const collider = world.createCollider(desc, slabBody);
+        applyFloorContact(collider, key);
+        floorColliders.set(key, collider);
+        floorHandles.add(collider.handle);
       }
     }
-  });
-
-  world.addEventListener('postStep', () => {
-    if (rollStartedAt === null || world.time - rollStartedAt < SETTLE_ASSIST_AFTER) return;
-    // Damp residual motion in long rolls, especially when several dice are stacked.
-    for (const body of diceBodies) {
-      body.velocity.scale(0.45, body.velocity);
-      body.angularVelocity.scale(0.45, body.angularVelocity);
+    slabVersion = fireGrid.surfaceVersion;
+    lastSlabBuild = time;
+    settleTimer = 0;
+    for (const [body, die] of dice) {
+      if (!die.lost) body.wakeUp();
     }
-  });
+  }
 
   function setEnvironment(skin, { rain = false, sand = false, wind = false } = {}) {
     sandOn = sand;
     windOn = wind;
     for (const key of MAT_KEYS) {
-      const props = computeFloorContactProps(skin, key, { rain, sand });
-      floorContacts[key].friction = props.friction;
-      floorContacts[key].restitution = props.restitution;
+      Object.assign(floorContacts[key], computeFloorContactProps(skin, key, { rain, sand }));
+      const collider = floorColliders.get(key);
+      if (collider) applyFloorContact(collider, key);
     }
-    for (const wall of walls) wall.material = wallMaterials[skin];
+    for (const wall of walls) {
+      wall.setFriction(TABLE_SKINS_CFG[skin].friction);
+      wall.setRestitution(TABLE_SKINS_CFG[skin].restitution);
+    }
   }
 
-  function addDie(shape, material) {
-    const body = new CANNON.Body({
-      mass: DICE_MATERIALS_CFG[material].mass,
-      material: diceMaterials[material],
-      shape,
-      sleepSpeedLimit: REST_SPEED,
-      sleepTimeLimit: 0.32,
-    });
-    world.addBody(body);
-    diceBodies.push(body);
+  function addDie(hull, matKey) {
+    const mass = DICE_MATERIALS_CFG[matKey].mass;
+    const index = dice.size;
+    const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation((index % 4 - 1.5) * 1.5, 2 + Math.floor(index / 4) * 1.5, 0)
+      .setCcdEnabled(true));
+    const desc = RAPIER.ColliderDesc.convexHull(hull).setMass(mass)
+      .setFriction(dieFriction(matKey)).setRestitution(dieRestitution(matKey))
+      .setCollisionGroups(groups(DICE_GROUP, DICE_GROUP | floorGroups[matKey] | wallGroup));
+    if (onImpact) desc.setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+      .setContactForceEventThreshold(mass * 1.1 / PHYSICS_STEP);
+    const collider = world.createCollider(desc, body);
+    const die = { body, collider, matKey, mass, lost: false };
+    dice.set(body, die);
+    diceByCollider.set(collider.handle, die);
     return body;
   }
 
   function removeDie(body) {
-    const index = diceBodies.indexOf(body);
-    if (index < 0) return;
-    diceBodies.splice(index, 1);
-    world.removeBody(body);
+    const die = dice.get(body);
+    if (!die) return;
+    diceByCollider.delete(die.collider.handle);
+    dice.delete(body);
+    world.removeRigidBody(body);
   }
 
   function beginRoll() {
-    rollStartedAt = world.time;
+    rollStartedAt = time;
     settleTimer = 0;
   }
 
   function launchDice(dirX = 0, dirZ = 0, random = Math.random) {
-    diceBodies.forEach((body, index) => {
+    const rotation = new Quaternion();
+    const euler = new Euler();
+    let index = 0;
+    for (const [body, die] of dice) {
+      if (die.lost) {
+        body.setEnabled(true);
+        die.lost = false;
+      }
       const column = index % 4;
-      const row = Math.floor(index / 4);
-      body.wakeUp();
-      body.position.set((column - 1.5) * 1.5, 3.8 + row * 1.3, 2.2 + (random() - 0.5) * 0.6);
-      body.quaternion.setFromEuler(random() * 6, random() * 6, random() * 6);
-      body.velocity.set(dirX || (random() - 0.5) * 9, 2 + random() * 2.5, dirZ || (-7 - random() * 5));
-      body.angularVelocity.set((random() - 0.5) * 22, (random() - 0.5) * 22, (random() - 0.5) * 22);
-    });
+      const row = Math.floor(index++ / 4);
+      body.setTranslation({ x: (column - 1.5) * 1.5, y: 3.8 + row * 1.3, z: 2.2 + (random() - 0.5) * 0.6 }, true);
+      body.setRotation(rotation.setFromEuler(euler.set(random() * 6, random() * 6, random() * 6)), true);
+      body.setLinvel({ x: dirX || (random() - 0.5) * 9, y: 2 + random() * 2.5, z: dirZ || (-7 - random() * 5) }, true);
+      body.setAngvel({ x: (random() - 0.5) * 22, y: (random() - 0.5) * 22, z: (random() - 0.5) * 22 }, true);
+    }
   }
 
   function shakeDice(random = Math.random) {
-    for (const body of diceBodies) {
-      body.wakeUp();
-      body.applyImpulse(new CANNON.Vec3(
-        (random() - 0.5) * 14 * body.mass,
-        (6 + random() * 5) * body.mass,
-        (random() - 0.5) * 14 * body.mass
-      ));
-      body.angularVelocity.set((random() - 0.5) * 20, (random() - 0.5) * 20, (random() - 0.5) * 20);
+    for (const [body, { mass, lost }] of dice) {
+      if (lost) continue;
+      body.applyImpulse({
+        x: (random() - 0.5) * 14 * mass,
+        y: (6 + random() * 5) * mass,
+        z: (random() - 0.5) * 14 * mass,
+      }, true);
+      body.setAngvel({ x: (random() - 0.5) * 20, y: (random() - 0.5) * 20, z: (random() - 0.5) * 20 }, true);
     }
   }
 
   function flickDie(body, direction) {
-    body.wakeUp();
-    body.applyImpulse(new CANNON.Vec3(
-      direction.x * 16 * body.mass,
-      5 * body.mass,
-      direction.z * 16 * body.mass
-    ));
+    const die = dice.get(body);
+    if (!die || die.lost) return;
+    const { mass } = die;
+    body.applyImpulse({ x: direction.x * 16 * mass, y: 5 * mass, z: direction.z * 16 * mass }, true);
   }
 
-  function advance(dt) {
-    // Allow up to 15 fixed substeps so slow software-WebGL frames stay close to real-time speed.
-    world.step(PHYSICS_STEP, dt, 15);
-    if (rollStartedAt === null) return false;
+  function step() {
+    syncSlab();
+    const rollAge = rollStartedAt === null ? -1 : time - rollStartedAt;
+    const gust = windOn ? windGust(time) : 0;
+    for (const [body, { lost }] of dice) {
+      if (lost || body.isSleeping()) continue;
+      const { x, y, z } = body.translation();
+      const inSand = sandOn && y < 1;
+      body.setLinearDamping(inSand ? 45 : 0.05);
+      body.setAngularDamping(inSand ? 55 : 0.1);
+      if (rollAge < 0 || rollAge >= SETTLE_ASSIST_AFTER) continue;
 
-    const allSlow = diceBodies.every(body => body.velocity.length() <= REST_SPEED && body.angularVelocity.length() <= REST_SPEED);
-    settleTimer = allSlow ? settleTimer + dt : 0;
-    // A long roll can finish on a quiet step even if contact jitter interrupted the timer.
-    if (!allSlow || (settleTimer <= 0.25 && world.time - rollStartedAt < 9)) return false;
+      if (windOn) {
+        const airborne = MathUtils.smoothstep(y, 0.85, 1.7);
+        const factor = Math.max(airborne, 0.4 * MathUtils.smoothstep(speed(body.linvel()), 0.15, 1.4));
+        body.applyImpulse({ x: (11 + gust * 14) * factor * PHYSICS_STEP, y: 0,
+          z: Math.sin(time * 3) * 2.5 * factor * PHYSICS_STEP }, false);
+      }
+      if (y < 2.8 && y > -0.5) {
+        const { flame } = fireGrid.sampleWorld(x, z);
+        if (flame > 0.25) body.applyImpulse({ x: gust * 6 * flame * PHYSICS_STEP,
+          y: flame * 14 * PHYSICS_STEP, z: 0 }, false);
+      }
+    }
+
+    world.step(events);
+    time += PHYSICS_STEP;
+    if (onImpact) events.drainContactForceEvents(event => {
+      for (const [handle, other] of [[event.collider1(), event.collider2()], [event.collider2(), event.collider1()]]) {
+        const die = diceByCollider.get(handle);
+        if (die) {
+          const strength = event.totalForceMagnitude() * PHYSICS_STEP / die.mass;
+          if (strength > 1.1) onImpact(die.body, strength, floorHandles.has(other));
+        }
+      }
+    });
+
+    for (const [body, die] of dice) {
+      if (die.lost) continue;
+      const { y } = body.translation();
+      if (y < ABYSS_Y) {
+        die.lost = true;
+        body.setEnabled(false);
+        onLost?.(body);
+      } else if (rollAge >= SETTLE_ASSIST_AFTER && y >= -0.5 && !body.isSleeping()) {
+        // Quiet persistent contact jitter without slowing dice falling into a hole.
+        for (const [getVelocity, setVelocity] of [['linvel', 'setLinvel'], ['angvel', 'setAngvel']]) {
+          const { x, y, z } = body[getVelocity]();
+          body[setVelocity]({ x: x * 0.45, y: y * 0.45, z: z * 0.45 }, false);
+        }
+      }
+    }
+
+    if (rollStartedAt === null) return false;
+    const allSlow = [...dice].every(([body, { lost }]) => lost ||
+      (speed(body.linvel()) <= REST_SPEED && speed(body.angvel()) <= REST_SPEED));
+    settleTimer = allSlow ? settleTimer + PHYSICS_STEP : 0;
+    if (!allSlow || (settleTimer <= 0.25 && rollAge < 9)) return false;
     rollStartedAt = null;
-    for (const body of diceBodies) body.sleep();
+    for (const [body, { lost }] of dice) {
+      if (!lost) body.sleep();
+    }
     return true;
   }
 
+  function advance(dt) {
+    elapsed = Math.min(0.25, elapsed + dt);
+    let settled = false;
+    while (elapsed >= PHYSICS_STEP - 1e-9) {
+      elapsed -= PHYSICS_STEP;
+      if (step()) settled = true;
+    }
+    return settled;
+  }
+
+  syncSlab();
+  setEnvironment('oak');
+
   return {
-    floorBody,
-    get time() { return world.time; },
+    get time() { return time; },
     get rolling() { return rollStartedAt !== null; },
-    floorContact(body) { return world.getContactMaterial(floorMaterial, body.material); },
+    floorContact(body) { return floorContacts[dice.get(body).matKey]; },
+    isLost(body) { return dice.get(body).lost; },
+    syncSlab,
     setEnvironment,
     addDie,
     removeDie,
@@ -228,5 +289,9 @@ export function createArena(fireGrid) {
     shakeDice,
     flickDie,
     advance,
+    dispose() {
+      events.free();
+      world.free();
+    },
   };
 }

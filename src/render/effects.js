@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TABLE_D, TABLE_W } from '../config.js';
+import { SLAB_DEPTH, TABLE_D, TABLE_W } from '../config.js';
 
 const FLAME_MAX = 260;
 const SMOKE_N = 180;
@@ -8,6 +8,7 @@ const RIPPLE_N = 18;
 const WIND_N = 140;
 const SAND_N = 260;
 const MAX_SPARKS = 180;
+const MAX_DROPS = 100;
 
 function createCrossCardGeometry() {
   const g1 = new THREE.PlaneGeometry(0.68, 1.35, 1, 6);
@@ -76,7 +77,7 @@ function createFlameMaterial() {
   });
 }
 
-export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLightR }) {
+export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLightR, chimneyLight }) {
   const flameMat = createFlameMaterial();
   const flameInst = new THREE.InstancedMesh(createCrossCardGeometry(), flameMat, FLAME_MAX);
   flameInst.count = 0;
@@ -84,6 +85,39 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
   flameInst.frustumCulled = false;
   scene.add(flameInst);
   const dummyObj = new THREE.Object3D();
+
+  const dropPositions = new Float32Array(MAX_DROPS * 3);
+  const dropLives = new Float32Array(MAX_DROPS);
+  const dropSpeeds = new Float32Array(MAX_DROPS);
+  const dropGeometry = new THREE.BufferGeometry();
+  dropGeometry.setAttribute('position', new THREE.BufferAttribute(dropPositions, 3));
+  const dropMaterial = new THREE.PointsMaterial({ size: 0.11, transparent: true, opacity: 0.85, depthWrite: false });
+  const drops = new THREE.Points(dropGeometry, dropMaterial);
+  drops.visible = false;
+  drops.frustumCulled = false;
+  scene.add(drops);
+  let nextDrop = 0;
+
+  function updateChimneys(ice) {
+    const openings = fireGrid.sampleChimneys();
+    const color = ice ? 0x7dd3fc : 0xff6b1a;
+    dropMaterial.color.setHex(color);
+    chimneyLight.color.setHex(color);
+    let heat = 0, x = 0, z = 0;
+    for (const opening of openings) {
+      heat += opening.heat;
+      x += opening.x * opening.heat;
+      z += opening.z * opening.heat;
+      if (Math.random() < 0.1) {
+        const index = nextDrop++ % MAX_DROPS;
+        dropPositions.set([opening.x, -SLAB_DEPTH, opening.z], index * 3);
+        dropLives[index] = 0.65 + Math.random() * 0.55;
+        dropSpeeds[index] = 1 + Math.random();
+      }
+    }
+    chimneyLight.intensity = Math.min(20, heat * 1.8);
+    if (heat > 0) chimneyLight.position.set(x / heat, -1.65, z / heat);
+  }
 
   // Smoke
   const smokePos = new Float32Array(SMOKE_N * 3);
@@ -237,13 +271,13 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     flameMat.uniforms.uWindX.value = windX;
   }
 
-  function updateFlames(t, activeDice) {
+  function updateFlames(t, activeDice, ice) {
     const { hotspots, leftCluster, rightCluster } = fireGrid.sampleActiveFlames(2, 0.14);
     let instCount = 0;
     const limit = Math.min(FLAME_MAX - activeDice.length, hotspots.length);
     for (let i = 0; i < limit; i++) {
       const { x: wx, z: wz, intensity: fl } = hotspots[i];
-      dummyObj.position.set(wx, 0.02, wz);
+      dummyObj.position.set(wx, fireGrid.surfaceHeight(wx, wz) + 0.02, wz);
       dummyObj.rotation.set(0, (i * 1.7) % 6.28, 0);
       const s = 0.55 + fl * 1.25;
       dummyObj.scale.set(s, s * (0.85 + fl * 0.7), s);
@@ -252,7 +286,7 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
       if (Math.random() < 0.07) spawnSmoke(wx, 0.9 + fl, wz);
     }
     for (const d of activeDice) {
-      if (d.onFire && instCount < FLAME_MAX) {
+      if (d.mesh.visible && d.onFire && instCount < FLAME_MAX) {
         dummyObj.position.set(d.mesh.position.x, d.mesh.position.y + 0.15, d.mesh.position.z);
         dummyObj.rotation.set(0, t * 2, 0);
         dummyObj.scale.set(0.85, 0.95, 0.85);
@@ -267,6 +301,7 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     if (leftCluster) clusterLightL.position.set(leftCluster.x, 1.8, leftCluster.z);
     clusterLightR.intensity = rightCluster ? Math.min(20, rightCluster.weight * 2.4 + Math.cos(t * 25) * 2) : 0;
     if (rightCluster) clusterLightR.position.set(rightCluster.x, 1.8, rightCluster.z);
+    updateChimneys(ice);
   }
 
   function updateParticles(dt, { rainOn = false, windOn = false, windX = 0 } = {}) {
@@ -293,6 +328,9 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
           r.age = 0;
           r.mesh.position.set((Math.random() - 0.5) * TABLE_W * 0.9, 0.02, (Math.random() - 0.5) * TABLE_D * 0.9);
         }
+        const ground = fireGrid.surfaceHeight(r.mesh.position.x, r.mesh.position.z);
+        r.mesh.visible = ground !== null;
+        if (ground !== null) r.mesh.position.y = ground + 0.02;
         const sc = 0.5 + r.age * 3.8;
         r.mesh.scale.set(sc, sc, sc);
         r.mesh.material.opacity = (1 - r.age) * 0.55;
@@ -353,6 +391,20 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
       }
     }
     sparkGeom.attributes.position.needsUpdate = true;
+
+    let hasDrops = false;
+    for (let i = 0; i < MAX_DROPS; i++) {
+      dropLives[i] = Math.max(0, dropLives[i] - dt);
+      if (dropLives[i] > 0) {
+        hasDrops = true;
+        dropSpeeds[i] += 12 * dt;
+        dropPositions[i * 3 + 1] -= dropSpeeds[i] * dt;
+      } else {
+        dropPositions[i * 3 + 1] = -100;
+      }
+    }
+    drops.visible = hasDrops;
+    if (hasDrops) dropGeometry.attributes.position.needsUpdate = true;
   }
 
   function resetFireEffects() {
@@ -360,6 +412,9 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     smokeLife.fill(0);
     clusterLightL.intensity = 0;
     clusterLightR.intensity = 0;
+    chimneyLight.intensity = 0;
+    dropLives.fill(0);
+    drops.visible = false;
   }
 
   return {

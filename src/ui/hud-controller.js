@@ -10,6 +10,9 @@ export function createHudController(doc, win, handlers) {
   const modifierLabel = doc.getElementById('modLabel');
   const burnStat = doc.getElementById('stBurn');
   const damageStat = doc.getElementById('stChar');
+  const holeStat = doc.getElementById('stHoles');
+  const tempStat = doc.getElementById('stTemp');
+  const lostStat = doc.getElementById('stLost');
   const telMass = doc.getElementById('telMass');
   const telRest = doc.getElementById('telRest');
   const telFric = doc.getElementById('telFric');
@@ -45,9 +48,11 @@ export function createHudController(doc, win, handlers) {
     modifierLabel.textContent = `Mod: ${formatModifier(value)}`;
   }
 
-  function renderFireStats(burning, damaged) {
-    burnStat.textContent = `${(burning * 100).toFixed(1)}%`;
-    damageStat.textContent = `${(damaged * 100).toFixed(1)}%`;
+  function renderFireStats({ burnPct, charPct, holePct, maxTempC }) {
+    burnStat.textContent = `${(burnPct * 100).toFixed(1)}%`;
+    damageStat.textContent = `${(charPct * 100).toFixed(1)}%`;
+    holeStat.textContent = `${(holePct * 100).toFixed(1)}%`;
+    tempStat.textContent = `${maxTempC}°C`;
   }
 
   function renderTelemetry({ mass, restitution, friction }) {
@@ -63,6 +68,7 @@ export function createHudController(doc, win, handlers) {
   for (const [id, handler] of [
     ['btnTorch', handlers.onToggleTorch],
     ['btnFlamingRoll', handlers.onToggleFlamingRoll],
+    ['btnFlir', handlers.onToggleThermalView],
     ['togWind', handlers.onToggleWind],
     ['togRain', handlers.onToggleRain],
     ['togSand', handlers.onToggleSand],
@@ -125,6 +131,7 @@ export function createHudController(doc, win, handlers) {
     renderHistory,
     renderModifier,
     renderFireStats,
+    renderLostDice(count) { lostStat.textContent = String(count); },
     renderTelemetry,
     renderMute,
   };

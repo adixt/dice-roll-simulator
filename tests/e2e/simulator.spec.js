@@ -182,3 +182,44 @@ test('history drawer toggles inert and aria-expanded cleanly', async ({ page }) 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(drawer).toHaveAttribute('inert', '');
 });
+
+test('thermal view exposes heat, a held torch opens the ice and renewal closes it', async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('#loading')).toBeHidden();
+  await page.getByRole('button', { name: 'Wyczyść', exact: true }).click();
+  await page.getByRole('button', { name: 'Lód', exact: true }).click();
+  const thermal = page.getByRole('button', { name: /Termowizja/ });
+  const temperature = page.locator('#stTemp');
+  const openings = page.locator('#stHoles');
+  const patch = { x: 620, y: 430, width: 14, height: 14 };
+
+  const coldIce = await page.screenshot({ clip: patch });
+  await thermal.click();
+  await expect(thermal).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await page.screenshot({ clip: patch })).equals(coldIce)).toBe(false);
+
+  await page.mouse.move(patch.x, patch.y);
+  await page.mouse.down();
+  try {
+    await expect.poll(async () => parseInt(await temperature.textContent(), 10)).toBeGreaterThan(22);
+    await expect.poll(async () => parseFloat(await openings.textContent())).toBeGreaterThan(0);
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(page.locator('#stBurn')).toHaveText('0.0%');
+  await page.getByRole('button', { name: /Odnów stół/ }).click();
+  await expect(temperature).toHaveText('22°C');
+  await expect(openings).toHaveText('0.0%');
+
+  await page.keyboard.down('Alt');
+  await page.mouse.move(620, 580);
+  await page.mouse.down();
+  await page.mouse.move(620, 280, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect(temperature).toHaveText('22°C');
+  await expect(page.locator('#result')).toHaveText('Pusta pula');
+
+  await thermal.click();
+  await expect(thermal).toHaveAttribute('aria-pressed', 'false');
+});

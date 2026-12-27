@@ -133,6 +133,21 @@ export function createSoundEngine({
     osc.stop(now + 0.2);
   }
 
+  function playAbyssDrop() {
+    if (muted || !audioCtx || audioCtx.state !== 'running') return;
+    const now = audioCtx.currentTime;
+    const oscillator = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(380, now);
+    oscillator.frequency.exponentialRampToValueAtTime(75, now + 0.45);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    oscillator.connect(gain).connect(audioCtx.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.5);
+  }
+
   return {
     ensureStarted,
     isMuted: () => muted,
@@ -141,5 +156,6 @@ export function createSoundEngine({
     updateAmbient,
     playNoiseBurst,
     playImpact,
+    playAbyssDrop,
   };
 }

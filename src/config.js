@@ -1,6 +1,13 @@
 export const TABLE_W = 13;
 export const TABLE_D = 8.8;
 export const FIRE_GRID_SIZE = 64;
+export const SLAB_DEPTH = 0.45;
+export const SLAB_HEIGHT_STEPS = 12;
+export const ANCHOR_SIZE = 1.05;
+export const TABLE_ANCHORS = [-1, 1].flatMap(x => [-1, 1].map(z => [
+  x * (TABLE_W / 2 - ANCHOR_SIZE / 2),
+  z * (TABLE_D / 2 - ANCHOR_SIZE / 2),
+]));
 
 export const DICE_MATERIALS_CFG = {
   acrylic:  { name: 'Akryl',    mass: 1.2,  restitution: 0.38, friction: 0.36, metalness: 0.05, roughness: 0.22, clearcoat: 0.7,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
@@ -22,10 +29,10 @@ export const TABLE_SKINS_CFG = {
 export const SKIN_KEYS = ['felt', 'oak', 'stone', 'ice'];
 
 export const FIRE_PROFILES = {
-  felt:  { ignition: 0.24, burnRate: 0.34, fuelInit: 0.72, spread: 0.36, heatGen: 1.55, cool: 0.22, meltable: false },
-  oak:   { ignition: 0.36, burnRate: 0.14, fuelInit: 1.00, spread: 0.25, heatGen: 1.40, cool: 0.18, meltable: false },
-  stone: { ignition: 0.55, burnRate: 0.45, fuelInit: 0.00, spread: 0.08, heatGen: 0.30, cool: 0.40, meltable: false },
-  ice:   { ignition: 0.22, burnRate: 0.28, fuelInit: 0.00, spread: 0.16, heatGen: 0.00, cool: 0.45, meltable: true  },
+  felt:  { ignition: 0.24, burnRate: 0.34, fuelInit: 0.72, spread: 0.36, heatGen: 1.55, cool: 0.22, moisture: 0.08, erosion: 0.42, meltable: false },
+  oak:   { ignition: 0.36, burnRate: 0.14, fuelInit: 1.00, spread: 0.25, heatGen: 1.40, cool: 0.18, moisture: 0.25, erosion: 0.18, meltable: false },
+  stone: { ignition: 0.55, burnRate: 0.45, fuelInit: 0.00, spread: 0.08, heatGen: 0.30, cool: 0.40, moisture: 0.05, erosion: 0.00, meltable: false },
+  ice:   { ignition: 0.22, burnRate: 0.28, fuelInit: 0.00, spread: 0.16, heatGen: 0.00, cool: 0.45, moisture: 1.00, erosion: 0.55, meltable: true  },
 };
 
 export const DICE_COLORS = {

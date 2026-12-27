@@ -1,10 +1,9 @@
-import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 
 export const DICE_TYPES = ['K4', 'K6', 'K8', 'K10', 'K12', 'K20', 'K%'];
 
 function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
-  const positions = [], uvs = [], faceNormals = [], cannonFaces = [], faceMeta = [];
+  const positions = [], uvs = [], faceNormals = [], polyFaces = [], faceMeta = [];
   const geom = new THREE.BufferGeometry();
   let groupStart = 0;
   faces.forEach((fIdx, fi) => {
@@ -15,7 +14,7 @@ function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
       .cross(new THREE.Vector3().subVectors(verts[fIdx[2]], verts[fIdx[0]])).normalize();
     let ordered = [...fIdx];
     if (n.dot(center) < 0) { n.negate(); ordered.reverse(); }
-    cannonFaces.push(ordered);
+    polyFaces.push(ordered);
     faceNormals.push({ n: n.clone(), label: String(labels[fi]) });
     const refUp = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
     const uAxis = new THREE.Vector3().crossVectors(refUp, n).normalize();
@@ -54,16 +53,13 @@ function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.computeVertexNormals();
-  const shape = new CANNON.ConvexPolyhedron({
-    vertices: verts.map(v => new CANNON.Vec3(v.x, v.y, v.z)),
-    faces: cannonFaces,
-  });
+  const hull = Float32Array.from(verts.flatMap(vertex => vertex.toArray()));
   const matCache = {};
   function getMaterials(matKey, makeFaceMaterial) {
     if (!matCache[matKey]) matCache[matKey] = faceMeta.map(fm => makeFaceMaterial(fm.label, type, matKey, fm));
     return matCache[matKey];
   }
-  return { geom, shape, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null, getMaterials };
+  return { geom, hull, faces: polyFaces, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null, getMaterials };
 }
 
 function createK4Template() {
@@ -79,10 +75,11 @@ function createK4Template() {
 
 function createK6Template() {
   const s6 = 1.02;
+  const edges = [-s6 / 2, s6 / 2];
   const k6Cache = {};
   return {
     geom: new THREE.BoxGeometry(s6, s6, s6),
-    shape: new CANNON.Box(new CANNON.Vec3(s6 / 2, s6 / 2, s6 / 2)),
+    hull: new Float32Array(edges.flatMap(x => edges.flatMap(y => edges.flatMap(z => [x, y, z])))),
     faceNormals: [
       { n: new THREE.Vector3(1, 0, 0), label: '2' },  { n: new THREE.Vector3(-1, 0, 0), label: '5' },
       { n: new THREE.Vector3(0, 1, 0), label: '1' },  { n: new THREE.Vector3(0, -1, 0), label: '6' },

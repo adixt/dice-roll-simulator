@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { TABLE_D, TABLE_SKINS_CFG, TABLE_W } from '../config.js';
+import { ANCHOR_SIZE, SLAB_DEPTH, TABLE_ANCHORS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from '../config.js';
+import { buildSlabGeometry } from '../slab-geometry.js';
 import { makeTableTexture } from './textures.js';
 
 export function isSoftwareWebGL(gl) {
@@ -25,15 +27,27 @@ function attachTableFireShader(tableMaterial, tableUniforms) {
     shader.uniforms.uFireMap = tableUniforms.uFireMap;
     shader.uniforms.uIsIce = tableUniforms.uIsIce;
     shader.uniforms.uTime = tableUniforms.uTime;
+    shader.uniforms.uFlir = tableUniforms.uFlir;
+    shader.uniforms.uSand = tableUniforms.uSand;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        varying vec2 vFireUv;`)
+        varying vec2 vFireUv;
+        varying float vSlabTop;`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
-        vFireUv = vec2(uv.x, 1.0 - uv.y);`);
+        vFireUv = vec2(uv.x, 1.0 - uv.y);
+        vSlabTop = max(normal.y, 0.0);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uFireMap; uniform float uIsIce; uniform float uTime;
+        uniform float uFlir; uniform float uSand;
         varying vec2 vFireUv;
+        varying float vSlabTop;
+        vec3 ironbow(float t) {
+          vec3 color = mix(vec3(0.01, 0.003, 0.045), vec3(0.24, 0.015, 0.39), smoothstep(0.0, 0.38, t));
+          color = mix(color, vec3(0.95, 0.05, 0.015), smoothstep(0.28, 0.65, t));
+          color = mix(color, vec3(1.0, 0.65, 0.06), smoothstep(0.58, 0.87, t));
+          return mix(color, vec3(1.0, 0.99, 0.90), smoothstep(0.86, 1.0, t));
+        }
         float fgHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float fgNoise(vec2 p){
           vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
@@ -46,7 +60,9 @@ function attachTableFireShader(tableMaterial, tableUniforms) {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.22, 0.34), fd.b * 0.78);
         } else {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.03, 0.03), smoothstep(0.05, 0.8, fd.b));
-        }`)
+        }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.37, 0.15), 0.55 * uSand * vSlabTop);
+        diffuseColor.rgb *= mix(0.38, 1.0, vSlabTop);`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
         vec4 fdR = texture2D(uFireMap, clamp(vFireUv, 0.0, 1.0));
         if (uIsIce > 0.5) { roughnessFactor = mix(roughnessFactor, 0.04, fdR.b); }
@@ -58,18 +74,22 @@ function attachTableFireShader(tableMaterial, tableUniforms) {
           float glow = smoothstep(0.22, 0.92, fdE.r) * (0.4 + 0.6 * fdE.g + fdE.a * 0.6);
           vec3 emberCol = mix(vec3(0.85, 0.12, 0.02), vec3(1.0, 0.65, 0.12), smoothstep(0.35, 0.78, fdE.r));
           emberCol = mix(emberCol, vec3(1.0, 0.96, 0.8), smoothstep(0.78, 0.98, fdE.r));
-          totalEmissiveRadiance += emberCol * glow * 2.6;
+          totalEmissiveRadiance += emberCol * glow * mix(3.2, 2.6, vSlabTop);
+        }`)
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        if (uFlir > 0.5) {
+          float heat = texture2D(uFireMap, clamp(vFireUv, 0.0, 1.0)).r;
+          gl_FragColor.rgb = ironbow(heat);
         }`);
   };
 }
 
 export function createSceneStage(fireGrid, container = document.body) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x0a0f14);
+  scene.background = new THREE.Color(0x05080d);
 
   const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
-  const camBasePos = new THREE.Vector3(0, 14.5, 7.6);
-  camera.position.copy(camBasePos);
+  camera.position.set(0, 14.5, 7.6);
   camera.lookAt(0, 0, 0);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -82,6 +102,18 @@ export function createSceneStage(fireGrid, container = document.body) {
   renderer.toneMappingExposure = 1.08;
   renderer.transmissionResolutionScale = softwareRenderer ? 0.25 : 0.5;
   container.appendChild(renderer.domElement);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enablePan = false;
+  controls.enableDamping = true;
+  controls.minDistance = 5;
+  controls.maxDistance = 33;
+  controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+  controls.touches.ONE = null;
+  renderer.domElement.addEventListener('pointerdown', event => {
+    controls.mouseButtons.LEFT = event.altKey ? THREE.MOUSE.ROTATE : null;
+  }, { capture: true });
+  const unshakenPosition = new THREE.Vector3();
 
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
@@ -105,7 +137,8 @@ export function createSceneStage(fireGrid, container = document.body) {
 
   const clusterLightL = new THREE.PointLight(0xff6b1a, 0, 16, 1.5);
   const clusterLightR = new THREE.PointLight(0xff8c2b, 0, 16, 1.5);
-  scene.add(clusterLightL, clusterLightR);
+  const chimneyLight = new THREE.PointLight(0xff5b22, 0, 13, 1.5);
+  scene.add(clusterLightL, clusterLightR, chimneyLight);
 
   const tableTextures = {
     felt: makeTableTexture('felt'),
@@ -117,6 +150,8 @@ export function createSceneStage(fireGrid, container = document.body) {
     uFireMap: { value: fireGrid.tex },
     uIsIce: { value: 0.0 },
     uTime: { value: 0.0 },
+    uFlir: { value: 0.0 },
+    uSand: { value: 0.0 },
   };
   const tableMaterial = new THREE.MeshPhysicalMaterial({
     map: tableTextures.oak,
@@ -126,26 +161,42 @@ export function createSceneStage(fireGrid, container = document.body) {
   });
   attachTableFireShader(tableMaterial, tableUniforms);
 
-  const tableTop = new THREE.Mesh(new THREE.PlaneGeometry(TABLE_W, TABLE_D), tableMaterial);
-  tableTop.rotation.x = -Math.PI / 2;
+  const tableTop = new THREE.Mesh(new THREE.BufferGeometry(), tableMaterial);
+  tableTop.castShadow = true;
   tableTop.receiveShadow = true;
   scene.add(tableTop);
 
-  const tableBase = new THREE.Mesh(
-    new THREE.BoxGeometry(TABLE_W, 0.4, TABLE_D),
-    new THREE.MeshStandardMaterial({ color: 0x26160c, roughness: 0.7 })
-  );
-  tableBase.position.y = -0.21;
-  scene.add(tableBase);
+  let drawnSurface = -1;
+  function syncSlab() {
+    if (drawnSurface === fireGrid.surfaceVersion) return;
+    const { positions, indices } = buildSlabGeometry(fireGrid);
+    const geometry = new THREE.BufferGeometry();
+    const uvs = new Float32Array(positions.length / 3 * 2);
+    for (let i = 0, uv = 0; i < positions.length; i += 3) {
+      uvs[uv++] = positions[i] / TABLE_W + 0.5;
+      uvs[uv++] = 0.5 - positions[i + 2] / TABLE_D;
+    }
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.computeVertexNormals();
+    tableTop.geometry.dispose();
+    tableTop.geometry = geometry;
+    drawnSurface = fireGrid.surfaceVersion;
+  }
+  syncSlab();
 
-  const sandOverlay = new THREE.Mesh(
-    new THREE.PlaneGeometry(TABLE_W - 0.1, TABLE_D - 0.1),
-    new THREE.MeshStandardMaterial({ color: 0xd9b36c, roughness: 0.96, transparent: true, opacity: 0.0 })
-  );
-  sandOverlay.rotation.x = -Math.PI / 2;
-  sandOverlay.position.y = 0.015;
-  sandOverlay.receiveShadow = true;
-  scene.add(sandOverlay);
+  const steel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.25, metalness: 0.85 });
+  const clampGeometry = new THREE.BoxGeometry(ANCHOR_SIZE, SLAB_DEPTH + 0.2, ANCHOR_SIZE);
+  const cableGeometry = new THREE.CylinderGeometry(0.05, 0.05, 26, 8);
+  for (const [x, z] of TABLE_ANCHORS) {
+    const clamp = new THREE.Mesh(clampGeometry, steel);
+    clamp.position.set(x, -SLAB_DEPTH / 2 - 0.06, z);
+    clamp.castShadow = true;
+    const cable = new THREE.Mesh(cableGeometry, steel);
+    cable.position.set(x, 13, z);
+    scene.add(clamp, cable);
+  }
 
   const railMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.5, metalness: 0.15 });
   const railH = 0.82, railT = 0.48;
@@ -169,6 +220,9 @@ export function createSceneStage(fireGrid, container = document.body) {
     tableTop,
     clusterLightL,
     clusterLightR,
+    chimneyLight,
+    syncSlab,
+    setThermalView(active) { tableUniforms.uFlir.value = Number(active); },
     applySurface(skinKey, { rainOn = false, sandOn = false } = {}) {
       const sc = TABLE_SKINS_CFG[skinKey];
       tableMaterial.map = tableTextures[skinKey];
@@ -176,34 +230,30 @@ export function createSceneStage(fireGrid, container = document.body) {
       tableMaterial.metalness = sc.metalness;
       tableMaterial.clearcoat = rainOn ? 1 : sandOn ? 0 : sc.clearcoat;
       tableUniforms.uIsIce.value = skinKey === 'ice' ? 1 : 0;
-      tableMaterial.needsUpdate = true;
-      sandOverlay.visible = sandOn;
-      sandOverlay.material.opacity = sandOn ? 0.72 : 0;
+      tableUniforms.uSand.value = Number(sandOn);
     },
     setShaderTime(t) {
       tableUniforms.uTime.value = t;
-    },
-    updateCameraShake(shakeAmp) {
-      if (shakeAmp > 0.002) {
-        camera.position.set(
-          camBasePos.x + (Math.random() - 0.5) * shakeAmp,
-          camBasePos.y + (Math.random() - 0.5) * shakeAmp,
-          camBasePos.z + (Math.random() - 0.5) * shakeAmp
-        );
-        camera.lookAt(0, 0, 0);
-        return shakeAmp * 0.88;
-      }
-      camera.position.copy(camBasePos);
-      camera.lookAt(0, 0, 0);
-      return 0;
     },
     resize(width, height) {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
     },
-    render() {
+    render(shakeAmp) {
+      controls.update();
+      if (shakeAmp <= 0.002) {
+        renderer.render(scene, camera);
+        return 0;
+      }
+      unshakenPosition.copy(camera.position);
+      camera.position.x += (Math.random() - 0.5) * shakeAmp;
+      camera.position.y += (Math.random() - 0.5) * shakeAmp;
+      camera.position.z += (Math.random() - 0.5) * shakeAmp;
       renderer.render(scene, camera);
+      camera.position.copy(unshakenPosition);
+      camera.updateMatrixWorld();
+      return shakeAmp * 0.88;
     },
   };
 }

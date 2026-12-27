@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { Body } from 'cannon-es';
-import { createArena, MAT_KEYS, TABLE_D, TABLE_W, windGust } from '../../src/arena.js';
+import { afterEach, test } from 'node:test';
+import { createArena, initArenaPhysics, MAT_KEYS, TABLE_D, TABLE_W, windGust } from '../../src/arena.js';
 import { createAllTemplates, readDie } from '../../src/dice.js';
 import { FireGrid } from '../../src/fire-grid.js';
 import { summarizeRoll } from '../../src/roll-result.js';
 
+await initArenaPhysics();
+
 const STEP = 1 / 60;
+const arenas = [];
+afterEach(() => {
+  for (const arena of arenas.splice(0)) arena.dispose();
+});
 
 function seededRandom(seed) {
   return () => {
@@ -19,12 +24,13 @@ function createTable(seed = 1) {
   const random = seededRandom(seed);
   const grid = new FireGrid(64, TABLE_W, TABLE_D, random);
   const arena = createArena(grid);
+  arenas.push(arena);
   return { grid, arena, random, templates: createAllTemplates() };
 }
 
-test('changing weather updates live Cannon contacts and restores the baseline', () => {
+test('changing weather updates live Rapier contacts and restores the baseline', () => {
   const { arena, templates } = createTable();
-  const die = arena.addDie(templates.K6.shape, 'acrylic');
+  const die = arena.addDie(templates.K6.hull, 'acrylic');
   arena.setEnvironment('oak');
   const contact = arena.floorContact(die);
   const { friction, restitution } = contact;
@@ -40,23 +46,23 @@ test('changing weather updates live Cannon contacts and restores the baseline', 
 
 test('wind accelerates lighter dice more strongly and local fire lifts nearby dice', () => {
   const { grid, arena, templates } = createTable();
-  const light = arena.addDie(templates.K6.shape, 'acrylic');
-  const heavy = arena.addDie(templates.K6.shape, 'metal');
-  light.position.set(-3, 2, 0);
-  heavy.position.set(3, 2, 0);
+  const light = arena.addDie(templates.K6.hull, 'acrylic');
+  const heavy = arena.addDie(templates.K6.hull, 'metal');
+  light.setTranslation({ x: -3, y: 2, z: 0 }, true);
+  heavy.setTranslation({ x: 3, y: 2, z: 0 }, true);
   arena.setEnvironment('oak', { wind: true });
   arena.beginRoll();
   arena.advance(STEP);
-  assert.ok(light.velocity.x > heavy.velocity.x && heavy.velocity.x > 0);
+  assert.ok(light.linvel().x > heavy.linvel().x && heavy.linvel().x > 0);
 
   grid.igniteWorld(-3, 0, 1.3, 1);
   for (let step = 0; step < 8; step++) grid.step(0.05, 'oak', 0, false, false);
-  const control = arena.addDie(templates.K6.shape, 'acrylic');
-  control.position.set(0, 2, 0);
-  light.velocity.setZero();
+  const control = arena.addDie(templates.K6.hull, 'acrylic');
+  control.setTranslation({ x: 0, y: 2, z: 0 }, true);
+  light.setLinvel({ x: 0, y: 0, z: 0 }, true);
   arena.setEnvironment('oak');
   arena.advance(STEP);
-  assert.ok(light.velocity.y > control.velocity.y);
+  assert.ok(light.linvel().y > control.linvel().y);
 });
 
 const pools = {
@@ -75,7 +81,7 @@ for (const { name, types, skin, wind = false, rain = false, sand = false, fire =
       const { grid, arena, random, templates } = createTable(seed);
       const dice = types.map((type, index) => {
         const template = templates[type];
-        return { type, template, body: arena.addDie(template.shape, MAT_KEYS[index % MAT_KEYS.length]) };
+        return { type, template, body: arena.addDie(template.hull, MAT_KEYS[index % MAT_KEYS.length]) };
       });
       grid.reset(skin);
       if (fire) grid.igniteWorld(0, -1.5, 2.5, 1);
@@ -93,8 +99,8 @@ for (const { name, types, skin, wind = false, rain = false, sand = false, fire =
       assert.equal(arena.advance(STEP), false, 'a completed roll should emit only one result');
 
       const faces = dice.map(({ type, template, body }) => {
-        assert.equal(body.sleepState, Body.SLEEPING);
-        const value = readDie(type, template, body.quaternion);
+        assert.ok(body.isSleeping());
+        const value = readDie(type, template, body.rotation());
         assert.ok(value.num >= (type === 'K10' ? 0 : 1) && value.num <= Number(type.slice(1)) - (type === 'K10' ? 1 : 0));
         return { type, ...value };
       });
@@ -108,48 +114,48 @@ for (const { name, types, skin, wind = false, rain = false, sand = false, fire =
 test('clearing a live pool cancels its roll before the next pool starts', () => {
   const { arena, templates, random } = createTable();
   arena.setEnvironment('oak');
-  const removed = arena.addDie(templates.K20.shape, 'metal');
+  const removed = arena.addDie(templates.K20.hull, 'metal');
   arena.beginRoll();
   arena.launchDice(0, 0, random);
   arena.advance(STEP);
   arena.cancelRoll();
   arena.removeDie(removed);
-  assert.equal(removed.world, null);
+  assert.equal(removed.isValid(), false);
   assert.equal(arena.advance(STEP), false);
 
-  const replacement = arena.addDie(templates.K6.shape, 'acrylic');
+  const replacement = arena.addDie(templates.K6.hull, 'acrylic');
   arena.beginRoll();
   arena.launchDice(0, 0, random);
   let settled = false;
   for (let frame = 0; frame < 20 * 60 && !settled; frame++) settled = arena.advance(STEP);
   assert.equal(settled, true);
-  assert.equal(replacement.sleepState, Body.SLEEPING);
+  assert.ok(replacement.isSleeping());
 });
 
 test('shakeDice wakes settled dice and re-settles to valid readings', () => {
   const { arena, templates, random } = createTable(7);
   arena.setEnvironment('oak');
-  const k6 = arena.addDie(templates.K6.shape, 'acrylic');
-  const k12 = arena.addDie(templates.K12.shape, 'rubber');
+  const k6 = arena.addDie(templates.K6.hull, 'acrylic');
+  const k12 = arena.addDie(templates.K12.hull, 'rubber');
   arena.beginRoll();
   arena.launchDice(0, 0, random);
   for (let frame = 0; frame < 15 * 60; frame++) {
     if (arena.advance(STEP)) break;
   }
-  assert.equal(k6.sleepState, Body.SLEEPING);
-  assert.equal(k12.sleepState, Body.SLEEPING);
+  assert.ok(k6.isSleeping());
+  assert.ok(k12.isSleeping());
 
   arena.beginRoll();
   arena.shakeDice(random);
-  assert.equal(k6.sleepState, Body.AWAKE);
-  assert.ok(k6.velocity.length() > 1);
-  assert.ok(k12.velocity.length() > 1);
+  assert.equal(k6.isSleeping(), false);
+  assert.ok(k6.linvel().y > 1);
+  assert.ok(k12.linvel().y > 1);
 
   let settled = false;
   for (let frame = 0; frame < 20 * 60 && !settled; frame++) settled = arena.advance(STEP);
   assert.equal(settled, true);
-  const k6Val = readDie('K6', templates.K6, k6.quaternion).num;
-  const k12Val = readDie('K12', templates.K12, k12.quaternion).num;
+  const k6Val = readDie('K6', templates.K6, k6.rotation()).num;
+  const k12Val = readDie('K12', templates.K12, k12.rotation()).num;
   assert.ok(k6Val >= 1 && k6Val <= 6);
   assert.ok(k12Val >= 1 && k12Val <= 12);
 });
@@ -157,25 +163,25 @@ test('shakeDice wakes settled dice and re-settles to valid readings', () => {
 test('flickDie accelerates the targeted die and walls contain forceful launches', () => {
   const { arena, templates, random } = createTable(11);
   arena.setEnvironment('ice');
-  const die = arena.addDie(templates.K20.shape, 'rubber');
-  die.position.set(0, 1, 0);
+  const die = arena.addDie(templates.K20.hull, 'rubber');
+  die.setTranslation({ x: 0, y: 1, z: 0 }, true);
   die.sleep();
 
   arena.beginRoll();
   arena.flickDie(die, { x: 1, z: 0 });
-  assert.equal(die.sleepState, Body.AWAKE);
-  assert.ok(die.velocity.x > 5 && die.velocity.y > 2);
+  assert.equal(die.isSleeping(), false);
+  assert.ok(die.linvel().x > 5 && die.linvel().y > 2);
 
   arena.launchDice(45, -45, random);
   let settled = false;
   for (let frame = 0; frame < 20 * 60 && !settled; frame++) {
     settled = arena.advance(STEP);
-    assert.ok(Math.abs(die.position.x) <= TABLE_W / 2 + 1);
-    assert.ok(Math.abs(die.position.z) <= TABLE_D / 2 + 1);
-    assert.ok(die.position.y >= -0.5 && die.position.y <= 11);
+    assert.ok(Math.abs(die.translation().x) <= TABLE_W / 2 + 1);
+    assert.ok(Math.abs(die.translation().z) <= TABLE_D / 2 + 1);
+    assert.ok(die.translation().y >= -0.5 && die.translation().y <= 11);
   }
   assert.equal(settled, true);
-  const val = readDie('K20', templates.K20, die.quaternion).num;
+  const val = readDie('K20', templates.K20, die.rotation()).num;
   assert.ok(val >= 1 && val <= 20);
 });
 
@@ -184,7 +190,7 @@ test('slow-frame stepping (dt = 0.2s) settles reliably to valid faces', () => {
   const dice = ['K6', 'K8', 'K12', 'K20'].map((type, index) => ({
     type,
     template: templates[type],
-    body: arena.addDie(templates[type].shape, MAT_KEYS[index]),
+    body: arena.addDie(templates[type].hull, MAT_KEYS[index]),
   }));
   grid.reset('oak');
   grid.igniteWorld(0, 0, 1.3, 1);
@@ -199,7 +205,50 @@ test('slow-frame stepping (dt = 0.2s) settles reliably to valid faces', () => {
   }
   assert.equal(settled, true);
   for (const { type, template, body } of dice) {
-    const val = readDie(type, template, body.quaternion).num;
+    const val = readDie(type, template, body.rotation()).num;
     assert.ok(val >= 1 && val <= Number(type.slice(1)));
   }
+});
+
+test('an ice opening wakes a sleeping die, drops it once and restores support on reset', () => {
+  const grid = new FireGrid(64, TABLE_W, TABLE_D, () => 0.5);
+  grid.reset('ice');
+  const losses = [];
+  const arena = createArena(grid, { onLost: body => losses.push(body) });
+  arenas.push(arena);
+  arena.setEnvironment('ice');
+  const { K6 } = createAllTemplates();
+  const overOpening = arena.addDie(K6.hull, 'acrylic');
+  const onSolidSlab = arena.addDie(K6.hull, 'metal');
+  overOpening.setTranslation({ x: 0, y: 0.51, z: 0 }, true);
+  onSolidSlab.setTranslation({ x: 4, y: 0.51, z: 0 }, true);
+  overOpening.sleep();
+  onSolidSlab.sleep();
+
+  let stats;
+  for (let i = 0; i < 180; i++) {
+    grid.igniteWorld(0, 0, 1.85, 1);
+    stats = grid.step(0.05, 'ice', 0, false, false);
+  }
+  assert.ok(stats.holePct > 0);
+  assert.equal(stats.burnPct, 0);
+  assert.equal(overOpening.isSleeping(), true);
+  // The pending geometry version must be applied even if the fire grid stops stepping.
+  for (let i = 0; i < 60; i++) arena.advance(STEP);
+
+  assert.equal(arena.isLost(overOpening), true);
+  assert.equal(arena.isLost(onSolidSlab), false);
+  assert.ok(onSolidSlab.translation().y > 0.45);
+  assert.deepEqual(losses, [overOpening]);
+
+  grid.reset('ice');
+  arena.syncSlab(true);
+  arena.beginRoll();
+  arena.launchDice(0, 0, () => 0.5);
+  assert.equal(arena.isLost(overOpening), false);
+  for (let i = 0; i < 6 * 60 && arena.rolling; i++) arena.advance(STEP);
+  assert.equal(arena.rolling, false);
+  assert.equal(arena.isLost(overOpening), false);
+  assert.equal(arena.isLost(onSolidSlab), false);
+  assert.deepEqual(losses, [overOpening]);
 });
