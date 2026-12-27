@@ -1,21 +1,23 @@
-# Rzut Kością 3D — Wersja 5 (Skórki Stołu i Materiały PBR)
+# Rzut Kością 3D — Wersja 6 (Przełącznik Żywiołów)
 
-Symulator kości RPG z materiałami PBR i zróżnicowaną fizyką zderzeń. Domyślna pula to `1×K6 + 1×K12 + 1×K20`.
+Przełącznik w górnym pasku pozwala wybrać **Piasek**, **Deszcz**, **Ogień**, **Wiatr** albo **Brak**. Każdy żywioł można łączyć z dowolną skórką stołu i materiałem kości.
 
-## Nowości względem v4
+## Nowości względem v5
 
-- Cztery skórki stołu (filc, dąb, kamień i lód) z własną teksturą, tarciem, odbiciem i brzmieniem uderzeń
-- Pięć materiałów kości (akryl, metal, żywica, guma i obsydian) oraz tryb **Mix**. Metal jest ok. 3,6 razy cięższy od akrylu, a mocne uderzenia wywołują iskry i wstrząs kamery
-- Kliknięcie kości ją pstryka, a **Wstrząśnij** lub klawisz `W` podrzuca całą pulę
-- Telemetria pokazuje masę kości oraz ich odbicie i tarcie przy kontakcie ze stołem. Dla różnych materiałów pokazuje zakresy
+- **Piasek** – grząskie podłoże (`restitution × 0.15`, wysokie tłumienie przy blacie), fontanny piasku przy uderzeniach, stłumiony dźwięk
+- **Deszcz** – mokry blat (`−55%` tarcia), 550 kropli (`LineSegments`), pierścienie wodne, mokry połysk PBR, szum deszczu
+- **Ogień** – prądy konwekcyjne, migoczące `PointLight`, iskry `AdditiveBlending`, smugi żaru za kośćmi, pomruk ognia
+- **Wiatr** – zmienne podmuchy boczne (mocniej działają na lekkie kości niż ciężki Metal), wygaszanie na blacie dla pewnego odczytu wyniku, smugi wiatru i modulowany świst
 
 ## Funkcje
 
 - Pula do 12 kości (`K4`, `K6`, `K8`, `K10`, `K12`, `K20`, `K%`). Lewy przycisk myszy dodaje kość, prawy ją odejmuje
-- Szybkie presety `1×K20`, `1×K12`, `2×K6`, `K100` i `Zestaw RPG`
-- Rzut przyciskiem, spacją lub przeciągnięciem
+- Szybkie presety `1×K20`, `1×K12`, `2×K6`, `K100`, `K6+K12+K20` i `Zestaw RPG`
+- Rzut przyciskiem, spacją lub przeciągnięciem, pstrykanie kości oraz wstrząs stołu przyciskiem lub klawiszem `W`
 - Modyfikator dodatni lub ujemny, zwijana historia 10 rzutów oraz oznaczenia krytyka i pecha na K20
 - K12 z płaskimi pięciokątnymi ściankami i K100 z regułą `00 + 0 = 100`
+
+Domyślna pula to K6, K12 i K20 w trybie **Mix**. Telemetria uwzględnia wybrany żywioł i materiały kości.
 
 ## Uruchomienie lokalne
 
