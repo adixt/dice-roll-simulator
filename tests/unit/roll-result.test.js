@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { recordRoll, summarizeRoll } from '../../src/roll-result.js';
+import { formatModifier, recordRoll, summarizeRoll } from '../../src/roll-result.js';
 
 const die = (type, num, label = String(num)) => ({ type, num, label });
+
+test('formatModifier formats zero, positive, and negative modifiers', () => {
+  assert.equal(formatModifier(0), '+0');
+  assert.equal(formatModifier(5), '+5');
+  assert.equal(formatModifier(-3), '-3');
+});
 
 test('K100 maps all 100 face pairs to 1–100 before applying the modifier', () => {
   for (const modifier of [0, 3, -4]) {
@@ -30,6 +36,17 @@ test('only an exact K10 and K% pair is treated as percentile dice', () => {
   const roll = summarizeRoll([die('K6', 3), die('K10', 0), die('K%', 0, '00')], 0);
   assert.equal(roll.display, 'Suma: 3');
   assert.equal(roll.entry.detail, 'K6:3, K10:0, K%:00');
+});
+
+test('multi-die notation aggregates counts and collects multiple critical K20 hits', () => {
+  const critA = { ...die('K20', 20), position: { x: -2, z: 0 } };
+  const critB = { ...die('K20', 20), position: { x: 2, z: 1 } };
+  const roll = summarizeRoll([die('K6', 4), die('K6', 2), critA, critB], -2);
+  assert.equal(roll.entry.notation, '2K6+2K20-2');
+  assert.equal(roll.entry.total, 44);
+  assert.equal(roll.display, 'Suma: 44 (46-2) ★ KRYTYK!');
+  assert.equal(roll.outcome, 'crit');
+  assert.deepEqual(roll.criticalHits, [critA, critB]);
 });
 
 test('critical hits and fumbles follow natural K20 faces, regardless of the total', () => {

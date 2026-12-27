@@ -31,9 +31,20 @@ npm run dev
 
 Otwórz [localhost:5173](http://localhost:5173) w przeglądarce z obsługą WebGL. `npm run build` zapisuje gotową stronę z zależnościami w `dist/`.
 
+## Architektura
+
+Kod aplikacji jest podzielony na moduły o pojedynczej odpowiedzialności w katalogu `src/`:
+
+- `config.js` — stałe konfiguracyjne stołu, materiałów, skórek, profili ognia i presetów puli
+- `dice-pool.js`, `dice.js`, `roll-result.js` — logika puli kości, geometria/odczyt ścianek oraz podsumowania i historia rzutów
+- `fire-grid.js`, `arena.js` — symulacja ognia FireGrid 64×64 oraz fizyka cannon-es i kolizje
+- `audio/sound-engine.js` — synteza Web Audio (dźwięki ambientowe i zderzenia)
+- `render/` — konfiguracja sceny Three.js, tekstury PBR oraz efekty cząsteczkowe i płomienie
+- `input/pointer-controller.js`, `ui/hud-controller.js`, `simulator.js`, `main.js` — obsługa gestów, paneli HUD oraz pętla główna
+
 ## Testy
 
-`npm test` uruchamia testy jednostkowe i integracyjne. Można je uruchomić osobno poleceniami `npm run test:unit` i `npm run test:integration`.
+`npm test` uruchamia testy jednostkowe i integracyjne. Można je uruchomić osobno poleceniami `npm run test:unit` i `npm run test:integration`. `npm run test:all` uruchamia kolejno wszystkie trzy zestawy testów (unit, integracyjne i E2E).
 
 Testy E2E używają Chromium i sprawdzają build pod ścieżką `/dice-roll-simulator/`, taką jak na GitHub Pages.
 

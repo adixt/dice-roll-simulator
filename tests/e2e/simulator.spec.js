@@ -34,6 +34,15 @@ async function paintTable(page, withShift = false) {
   if (withShift) await page.keyboard.up('Shift');
 }
 
+async function swipeRoll(page) {
+  const { x, y, width, height } = await page.locator('canvas').boundingBox();
+  const start = { x: x + width * 0.5, y: y + height * 0.62 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 70, start.y - 80, { steps: 5 });
+  await page.mouse.up();
+}
+
 test('a K100 roll records the modifier captured at launch', async ({ page }) => {
   await openSimulator(page);
   await expect(page.locator('#historyList li .h-sub').first()).toHaveText(/^K6:[1-6], K8:[1-8], K12:\d+, K20:\d+$/);
@@ -102,4 +111,74 @@ test('the materials panel and roll controls stay usable on a narrow viewport', a
   expect(panel.y + panel.height).toBeLessThanOrEqual(actions.y);
   expect(actions.y + actions.height).toBeLessThanOrEqual(844);
   await expect(page.getByRole('button', { name: 'K100', exact: true })).toBeVisible();
+});
+
+test('pool controls cap at 12, materials update telemetry, mute toggles and keyboard rolls work', async ({ page }) => {
+  await openSimulator(page);
+
+  const k6Btn = page.locator('.die-btn[data-type="K6"]');
+  await k6Btn.click();
+  await expect(k6Btn.locator('.badge')).toHaveText('2');
+  await k6Btn.click({ button: 'right' });
+  await expect(k6Btn.locator('.badge')).toHaveText('1');
+
+  for (let i = 0; i < 10; i++) await k6Btn.click();
+  await expect(k6Btn.locator('.badge')).toHaveText('9');
+  await page.getByRole('button', { name: '1×K20', exact: true }).click();
+  await expect(page.locator('#historyList li')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Metal (3.6×)', exact: true }).click();
+  await expect(page.locator('#telMass')).toHaveText('4.30');
+  await expect(page.locator('#historyList li')).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Guma', exact: true }).click();
+  await expect(page.locator('#telMass')).toHaveText('0.85');
+  await expect(page.locator('#historyList li')).toHaveCount(4);
+
+  const muteBtn = page.locator('#btnMute');
+  await expect(muteBtn).toHaveText('🔊');
+  await muteBtn.click();
+  await expect(muteBtn).toHaveText('🔇');
+  await muteBtn.click();
+  await expect(muteBtn).toHaveText('🔊');
+
+  await page.keyboard.press('Space');
+  await expect(page.locator('#historyList li')).toHaveCount(5);
+  await page.keyboard.press('KeyW');
+  await expect(page.locator('#historyList li')).toHaveCount(6);
+});
+
+test('flaming gesture roll records history and chars the table with torch disabled', async ({ page }) => {
+  await openSimulator(page);
+  const damage = page.locator('#stChar');
+  await page.getByRole('button', { name: /Odnów stół/ }).click();
+  await expect(damage).toHaveText('0.0%');
+
+  const flamingBtn = page.locator('#btnFlamingRoll');
+  const torchBtn = page.locator('#btnTorch');
+  await flamingBtn.click();
+  await expect(flamingBtn).toHaveAttribute('aria-pressed', 'true');
+  await torchBtn.click();
+  await expect(torchBtn).toHaveAttribute('aria-pressed', 'false');
+
+  await swipeRoll(page);
+  await expect(page.locator('#historyList li')).toHaveCount(2);
+  await expect.poll(async () => Number.parseFloat(await damage.textContent())).toBeGreaterThan(0);
+});
+
+test('history drawer toggles inert and aria-expanded cleanly', async ({ page }) => {
+  await openSimulator(page);
+  const toggle = page.locator('#btnHistToggle');
+  const drawer = page.locator('#historyBox');
+
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(drawer).toHaveAttribute('inert', '');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(drawer).not.toHaveAttribute('inert', '');
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(drawer).toHaveAttribute('inert', '');
 });

@@ -1,50 +1,33 @@
 import * as CANNON from 'cannon-es';
 import { MathUtils } from 'three';
+import { DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from './config.js';
 
-export const TABLE_W = 13;
-export const TABLE_D = 8.8;
-
-export const DICE_MATERIALS_CFG = {
-  acrylic:  { name: 'Akryl',    mass: 1.2, restitution: 0.38, friction: 0.36, metalness: 0.05, roughness: 0.22, clearcoat: 0.7,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
-  metal:    { name: 'Metal',    mass: 4.3, restitution: 0.24, friction: 0.30, metalness: 0.92, roughness: 0.22, clearcoat: 0.3,  transmission: 0.0,  tint: '#d4af37', emissive: 0x000000, emissiveIntensity: 0 },
-  resin:    { name: 'Żywica',   mass: 1.0, restitution: 0.42, friction: 0.34, metalness: 0.02, roughness: 0.12, clearcoat: 1.0,  transmission: 0.35, tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
-  rubber:   { name: 'Guma',     mass: 0.85,restitution: 0.85, friction: 0.78, metalness: 0.0,  roughness: 0.82, clearcoat: 0.0,  transmission: 0.0,  tint: null,      emissive: 0x000000, emissiveIntensity: 0 },
-  obsidian: { name: 'Obsydian', mass: 2.2, restitution: 0.32, friction: 0.26, metalness: 0.25, roughness: 0.14, clearcoat: 0.95, transmission: 0.0,  tint: '#121016', emissive: 0xff5500, emissiveIntensity: 0.65 },
-};
-export const MAT_KEYS = ['acrylic', 'metal', 'resin', 'rubber', 'obsidian'];
-
-export const TABLE_SKINS_CFG = {
-  felt:  { name: 'Filc',   friction: 0.62, restitution: 0.22, roughness: 0.94, metalness: 0.02, clearcoat: 0.0,  c1: '#16653d', c2: '#0b3a22', noise: 20, pitch: 125 },
-  oak:   { name: 'Dąb',    friction: 0.38, restitution: 0.38, roughness: 0.52, metalness: 0.05, clearcoat: 0.25, c1: '#6e4223', c2: '#422411', noise: 12, pitch: 210 },
-  stone: { name: 'Kamień', friction: 0.32, restitution: 0.56, roughness: 0.78, metalness: 0.08, clearcoat: 0.05, c1: '#525864', c2: '#333842', noise: 26, pitch: 330 },
-  ice:   { name: 'Lód',    friction: 0.05, restitution: 0.44, roughness: 0.10, metalness: 0.08, clearcoat: 1.0,  c1: '#9ad8f0', c2: '#4d9ec7', noise: 10, pitch: 440 },
-};
+export { DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W };
 
 const PHYSICS_STEP = 1 / 60;
 const REST_SPEED = 0.12;
-const SETTLE_ASSIST_AFTER = 7;
+const SETTLE_ASSIST_AFTER = 5.5;
 
 export function windGust(time) {
   return 0.55 + 0.45 * Math.sin(time * 2.1) * Math.cos(time * 0.9);
 }
 
-export function createArena(fireGrid) {
-  const world = new CANNON.World();
-  world.gravity.set(0, -30, 0);
-  world.allowSleep = true;
-  // Extra iterations let stacked polyhedra settle without jitter at the contact points.
-  world.solver.iterations = 40;
+export function computeFloorContactProps(skin, matKey, { rain = false, sand = false } = {}) {
+  const surface = TABLE_SKINS_CFG[skin];
+  const material = DICE_MATERIALS_CFG[matKey];
+  const baseFriction = (surface.friction + material.friction) * 0.5 + (sand ? 0.35 : 0);
+  const baseRestitution = Math.min(0.92, (surface.restitution + material.restitution) * 0.55);
+  return {
+    friction: baseFriction * (rain ? 0.45 : 1),
+    restitution: baseRestitution * (sand ? 0.15 : 1) * (rain ? 0.85 : 1),
+  };
+}
 
-  const wallMaterials = {};
-  const diceMaterials = {};
+function createContactMaterials(world) {
   const floorMaterial = new CANNON.Material('floor');
+  const diceMaterials = {};
   const floorContacts = {};
-  const diceBodies = [];
-  const elementForce = new CANNON.Vec3();
-  let sandOn = false;
-  let windOn = false;
-  let rollStartedAt = null;
-  let settleTimer = 0;
+  const wallMaterials = {};
 
   for (const key of MAT_KEYS) {
     diceMaterials[key] = new CANNON.Material(`d_${key}`);
@@ -72,21 +55,46 @@ export function createArena(fireGrid) {
     }
   }
 
-  function addPlane(position, rotation, material = wallMaterials.felt) {
+  return { floorMaterial, diceMaterials, floorContacts, wallMaterials };
+}
+
+function createTableBoundaries(world, floorMaterial, defaultWallMaterial) {
+  function addPlane(position, rotation, material) {
     const body = new CANNON.Body({ mass: 0, material, shape: new CANNON.Plane() });
     body.position.set(...position);
     body.quaternion.setFromEuler(...rotation);
     world.addBody(body);
     return body;
   }
+
   const floorBody = addPlane([0, 0, 0], [-Math.PI / 2, 0, 0], floorMaterial);
   const walls = [
-    addPlane([0, 0, -TABLE_D / 2], [0, 0, 0]),
-    addPlane([0, 0, TABLE_D / 2], [0, Math.PI, 0]),
-    addPlane([-TABLE_W / 2, 0, 0], [0, Math.PI / 2, 0]),
-    addPlane([TABLE_W / 2, 0, 0], [0, -Math.PI / 2, 0]),
-    addPlane([0, 10, 0], [Math.PI / 2, 0, 0]),
+    addPlane([0, 0, -TABLE_D / 2], [0, 0, 0], defaultWallMaterial),
+    addPlane([0, 0, TABLE_D / 2], [0, Math.PI, 0], defaultWallMaterial),
+    addPlane([-TABLE_W / 2, 0, 0], [0, Math.PI / 2, 0], defaultWallMaterial),
+    addPlane([TABLE_W / 2, 0, 0], [0, -Math.PI / 2, 0], defaultWallMaterial),
+    addPlane([0, 10, 0], [Math.PI / 2, 0, 0], defaultWallMaterial),
   ];
+
+  return { floorBody, walls };
+}
+
+export function createArena(fireGrid) {
+  const world = new CANNON.World();
+  world.gravity.set(0, -30, 0);
+  world.allowSleep = true;
+  // Extra iterations let stacked polyhedra settle without jitter at the contact points.
+  world.solver.iterations = 40;
+
+  const { floorMaterial, diceMaterials, floorContacts, wallMaterials } = createContactMaterials(world);
+  const { floorBody, walls } = createTableBoundaries(world, floorMaterial, wallMaterials.felt);
+
+  const diceBodies = [];
+  const elementForce = new CANNON.Vec3();
+  let sandOn = false;
+  let windOn = false;
+  let rollStartedAt = null;
+  let settleTimer = 0;
 
   world.addEventListener('preStep', () => {
     const time = world.time;
@@ -126,14 +134,10 @@ export function createArena(fireGrid) {
   function setEnvironment(skin, { rain = false, sand = false, wind = false } = {}) {
     sandOn = sand;
     windOn = wind;
-    const surface = TABLE_SKINS_CFG[skin];
     for (const key of MAT_KEYS) {
-      const material = DICE_MATERIALS_CFG[key];
-      const contact = floorContacts[key];
-      const friction = (surface.friction + material.friction) * 0.5 + (sand ? 0.35 : 0);
-      const restitution = Math.min(0.92, (surface.restitution + material.restitution) * 0.55);
-      contact.friction = friction * (rain ? 0.45 : 1);
-      contact.restitution = restitution * (sand ? 0.15 : 1) * (rain ? 0.85 : 1);
+      const props = computeFloorContactProps(skin, key, { rain, sand });
+      floorContacts[key].friction = props.friction;
+      floorContacts[key].restitution = props.restitution;
     }
     for (const wall of walls) wall.material = wallMaterials[skin];
   }
@@ -175,14 +179,36 @@ export function createArena(fireGrid) {
     });
   }
 
+  function shakeDice(random = Math.random) {
+    for (const body of diceBodies) {
+      body.wakeUp();
+      body.applyImpulse(new CANNON.Vec3(
+        (random() - 0.5) * 14 * body.mass,
+        (6 + random() * 5) * body.mass,
+        (random() - 0.5) * 14 * body.mass
+      ));
+      body.angularVelocity.set((random() - 0.5) * 20, (random() - 0.5) * 20, (random() - 0.5) * 20);
+    }
+  }
+
+  function flickDie(body, direction) {
+    body.wakeUp();
+    body.applyImpulse(new CANNON.Vec3(
+      direction.x * 16 * body.mass,
+      5 * body.mass,
+      direction.z * 16 * body.mass
+    ));
+  }
+
   function advance(dt) {
-    world.step(PHYSICS_STEP, dt, 4);
+    // Allow up to 15 fixed substeps so slow software-WebGL frames stay close to real-time speed.
+    world.step(PHYSICS_STEP, dt, 15);
     if (rollStartedAt === null) return false;
 
     const allSlow = diceBodies.every(body => body.velocity.length() <= REST_SPEED && body.angularVelocity.length() <= REST_SPEED);
     settleTimer = allSlow ? settleTimer + dt : 0;
     // A long roll can finish on a quiet step even if contact jitter interrupted the timer.
-    if (!allSlow || (settleTimer <= 0.25 && world.time - rollStartedAt < 12)) return false;
+    if (!allSlow || (settleTimer <= 0.25 && world.time - rollStartedAt < 9)) return false;
     rollStartedAt = null;
     for (const body of diceBodies) body.sleep();
     return true;
@@ -199,6 +225,8 @@ export function createArena(fireGrid) {
     beginRoll,
     cancelRoll() { rollStartedAt = null; },
     launchDice,
+    shakeDice,
+    flickDie,
     advance,
   };
 }

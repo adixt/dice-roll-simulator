@@ -7,6 +7,7 @@ const path = '/dice-roll-simulator/';
 export default defineConfig({
   testDir: './tests/e2e',
   workers: 1,
+  retries: process.env.CI ? 1 : 0,
   forbidOnly: Boolean(process.env.CI),
   timeout: 75_000,
   expect: { timeout: 30_000 },

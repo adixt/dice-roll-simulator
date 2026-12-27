@@ -54,3 +54,44 @@ test('a critical ring leaves its center cool and reset clears the texture damage
     assert.equal(grid.tex.image.data[index + 3], 0);
   }
 });
+
+test('felt burns faster than oak and stone with added fuel burns temporarily without charring', () => {
+  const felt = burn('felt');
+  const oak = burn('oak');
+  assert.ok(felt.first.burnPct >= oak.first.burnPct);
+  assert.ok(felt.peak > oak.peak);
+
+  const stoneFuel = burn('stone', { fuel: 0.45 });
+  assert.ok(stoneFuel.first.burnPct > 0);
+  assert.equal(stoneFuel.latest.charPct, 0);
+});
+
+test('worldToCell and cellToWorld round-trip within half a cell', () => {
+  const grid = newGrid();
+  const cellW = TABLE_W / grid.N;
+  const cellD = TABLE_D / grid.N;
+  for (const [x, z] of [[0, 0], [-3.2, 1.9], [4.5, -2.7], [6.1, 4.1]]) {
+    const [cx, cz] = grid.worldToCell(x, z);
+    const [wx, wz] = grid.cellToWorld(cx, cz);
+    assert.ok(Math.abs(wx - x) <= cellW / 2 + 1e-9);
+    assert.ok(Math.abs(wz - z) <= cellD / 2 + 1e-9);
+  }
+});
+
+test('sampleActiveFlames returns hotspots sorted descending and computes cluster centroids', () => {
+  const grid = newGrid();
+  grid.reset('oak');
+  grid.igniteWorld(-3.5, 1.0, 1.2, 1);
+  grid.igniteWorld(3.0, -1.5, 1.2, 1);
+  for (let i = 0; i < 6; i++) grid.step(0.05, 'oak', 0, false, false);
+
+  const { hotspots, leftCluster, rightCluster } = grid.sampleActiveFlames(2, 0.14);
+  assert.ok(hotspots.length >= 2);
+  for (let i = 1; i < hotspots.length; i++) {
+    assert.ok(hotspots[i - 1].intensity >= hotspots[i].intensity);
+  }
+  assert.ok(leftCluster && leftCluster.x < 0 && leftCluster.weight > 0.1);
+  assert.ok(rightCluster && rightCluster.x >= 0 && rightCluster.weight > 0.1);
+  assert.ok(Math.abs(leftCluster.x - (-3.5)) < 1.2);
+  assert.ok(Math.abs(rightCluster.x - 3.0) < 1.2);
+});

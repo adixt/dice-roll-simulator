@@ -41,3 +41,46 @@ test('K12 has twelve planar pentagons and opposite faces sum to thirteen', () =>
     assert.equal(Number(label) + Number(opposite.label), 13);
   }
 });
+
+test('K6 opposite faces sum to seven and polyhedra expose expected face counts and labels', () => {
+  const k6Normals = templates.K6.faceNormals;
+  assert.equal(k6Normals.length, 6);
+  for (const { n, label } of k6Normals) {
+    const opposite = k6Normals.find(other => n.dot(other.n) < -1 + 1e-10);
+    assert.ok(opposite);
+    assert.equal(Number(label) + Number(opposite.label), 7);
+  }
+
+  const expectedLabels = {
+    K8: ['1', '2', '3', '4', '5', '6', '7', '8'],
+    K10: ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'],
+    'K%': ['00', '10', '20', '30', '40', '50', '60', '70', '80', '90'],
+    K20: Array.from({ length: 20 }, (_, i) => String(i + 1)),
+  };
+  for (const [type, labels] of Object.entries(expectedLabels)) {
+    const actual = templates[type].faceNormals.map(f => f.label).sort((a, b) => Number(a) - Number(b));
+    assert.equal(actual.length, labels.length);
+    assert.deepEqual(actual, labels);
+  }
+});
+
+test('getMaterials caches generated face materials per material key', () => {
+  const localTemplates = createAllTemplates();
+  for (const type of ['K6', 'K20']) {
+    const template = localTemplates[type];
+    let calls = 0;
+    const factory = (label, dieType, matKey) => {
+      calls++;
+      return { label, dieType, matKey };
+    };
+    const first = template.getMaterials('acrylic', factory);
+    const afterFirst = calls;
+    const second = template.getMaterials('acrylic', factory);
+    assert.equal(first, second);
+    assert.equal(calls, afterFirst);
+    assert.equal(afterFirst, template.faceNormals.length);
+
+    template.getMaterials('metal', factory);
+    assert.equal(calls, afterFirst * 2);
+  }
+});

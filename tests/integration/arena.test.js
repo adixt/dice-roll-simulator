@@ -125,3 +125,81 @@ test('clearing a live pool cancels its roll before the next pool starts', () => 
   assert.equal(settled, true);
   assert.equal(replacement.sleepState, Body.SLEEPING);
 });
+
+test('shakeDice wakes settled dice and re-settles to valid readings', () => {
+  const { arena, templates, random } = createTable(7);
+  arena.setEnvironment('oak');
+  const k6 = arena.addDie(templates.K6.shape, 'acrylic');
+  const k12 = arena.addDie(templates.K12.shape, 'rubber');
+  arena.beginRoll();
+  arena.launchDice(0, 0, random);
+  for (let frame = 0; frame < 15 * 60; frame++) {
+    if (arena.advance(STEP)) break;
+  }
+  assert.equal(k6.sleepState, Body.SLEEPING);
+  assert.equal(k12.sleepState, Body.SLEEPING);
+
+  arena.beginRoll();
+  arena.shakeDice(random);
+  assert.equal(k6.sleepState, Body.AWAKE);
+  assert.ok(k6.velocity.length() > 1);
+  assert.ok(k12.velocity.length() > 1);
+
+  let settled = false;
+  for (let frame = 0; frame < 20 * 60 && !settled; frame++) settled = arena.advance(STEP);
+  assert.equal(settled, true);
+  const k6Val = readDie('K6', templates.K6, k6.quaternion).num;
+  const k12Val = readDie('K12', templates.K12, k12.quaternion).num;
+  assert.ok(k6Val >= 1 && k6Val <= 6);
+  assert.ok(k12Val >= 1 && k12Val <= 12);
+});
+
+test('flickDie accelerates the targeted die and walls contain forceful launches', () => {
+  const { arena, templates, random } = createTable(11);
+  arena.setEnvironment('ice');
+  const die = arena.addDie(templates.K20.shape, 'rubber');
+  die.position.set(0, 1, 0);
+  die.sleep();
+
+  arena.beginRoll();
+  arena.flickDie(die, { x: 1, z: 0 });
+  assert.equal(die.sleepState, Body.AWAKE);
+  assert.ok(die.velocity.x > 5 && die.velocity.y > 2);
+
+  arena.launchDice(45, -45, random);
+  let settled = false;
+  for (let frame = 0; frame < 20 * 60 && !settled; frame++) {
+    settled = arena.advance(STEP);
+    assert.ok(Math.abs(die.position.x) <= TABLE_W / 2 + 1);
+    assert.ok(Math.abs(die.position.z) <= TABLE_D / 2 + 1);
+    assert.ok(die.position.y >= -0.5 && die.position.y <= 11);
+  }
+  assert.equal(settled, true);
+  const val = readDie('K20', templates.K20, die.quaternion).num;
+  assert.ok(val >= 1 && val <= 20);
+});
+
+test('slow-frame stepping (dt = 0.2s) settles reliably to valid faces', () => {
+  const { grid, arena, templates, random } = createTable(4);
+  const dice = ['K6', 'K8', 'K12', 'K20'].map((type, index) => ({
+    type,
+    template: templates[type],
+    body: arena.addDie(templates[type].shape, MAT_KEYS[index]),
+  }));
+  grid.reset('oak');
+  grid.igniteWorld(0, 0, 1.3, 1);
+  arena.setEnvironment('oak');
+  arena.beginRoll();
+  arena.launchDice(0, 0, random);
+
+  let settled = false;
+  for (let frame = 0; frame < 100 && !settled; frame++) {
+    grid.step(0.05, 'oak', 0, false, false);
+    settled = arena.advance(0.2);
+  }
+  assert.equal(settled, true);
+  for (const { type, template, body } of dice) {
+    const val = readDie(type, template, body.quaternion).num;
+    assert.ok(val >= 1 && val <= Number(type.slice(1)));
+  }
+});
