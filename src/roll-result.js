@@ -58,3 +58,15 @@ export function formatPostRollStatus(closedRoll, postRollLost, totalLost) {
   return closedRoll?.display ?? 'Wynik: —';
 }
 
+export function formatCockedStatus(ambiguousDice, baseDisplay = '') {
+  const types = ambiguousDice.map(die => die.type).join(', ');
+  if (baseDisplay) {
+    const label = ambiguousDice.length === 1 ? 'przechylona' : 'przechylone';
+    return `${baseDisplay} • ⚠️ ${label} (${types})`;
+  }
+  if (ambiguousDice.length === 1) {
+    return `Kość przechylona (${ambiguousDice[0].type}) — ponów rzut`;
+  }
+  return `Przechylone kości (${ambiguousDice.length}: ${types}) — ponów rzut`;
+}
+

@@ -2,6 +2,15 @@ import * as THREE from 'three';
 
 export const DICE_TYPES = ['K4', 'K6', 'K8', 'K10', 'K12', 'K20', 'K%'];
 
+function computeFlatMargin(vectors) {
+  let maxOtherDot = -1;
+  const ref = vectors[0];
+  for (let i = 1; i < vectors.length; i++) {
+    maxOtherDot = Math.max(maxOtherDot, ref.dot(vectors[i]));
+  }
+  return Math.max(1e-6, 1 - maxOtherDot);
+}
+
 function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
   const positions = [], uvs = [], faceNormals = [], polyFaces = [], faceMeta = [];
   const geom = new THREE.BufferGeometry();
@@ -54,12 +63,16 @@ function buildPolyTemplate(verts, faces, labels, type, opts = {}) {
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geom.computeVertexNormals();
   const hull = Float32Array.from(verts.flatMap(vertex => vertex.toArray()));
+  const unitCandidates = opts.k4VertexVals
+    ? verts.map(v => v.clone().normalize())
+    : faceNormals.map(fn => fn.n);
+  const flatMargin = computeFlatMargin(unitCandidates);
   const matCache = {};
   function getMaterials(matKey, makeFaceMaterial) {
     if (!matCache[matKey]) matCache[matKey] = faceMeta.map(fm => makeFaceMaterial(fm.label, type, matKey, fm));
     return matCache[matKey];
   }
-  return { geom, hull, faces: polyFaces, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null, getMaterials };
+  return { geom, hull, faces: polyFaces, faceNormals, verts, k4VertexVals: opts.k4VertexVals || null, flatMargin, getMaterials };
 }
 
 function createK4Template() {
@@ -77,14 +90,16 @@ function createK6Template() {
   const s6 = 1.02;
   const edges = [-s6 / 2, s6 / 2];
   const k6Cache = {};
+  const faceNormals = [
+    { n: new THREE.Vector3(1, 0, 0), label: '2' },  { n: new THREE.Vector3(-1, 0, 0), label: '5' },
+    { n: new THREE.Vector3(0, 1, 0), label: '1' },  { n: new THREE.Vector3(0, -1, 0), label: '6' },
+    { n: new THREE.Vector3(0, 0, 1), label: '3' },  { n: new THREE.Vector3(0, 0, -1), label: '4' },
+  ];
   return {
     geom: new THREE.BoxGeometry(s6, s6, s6),
     hull: new Float32Array(edges.flatMap(x => edges.flatMap(y => edges.flatMap(z => [x, y, z])))),
-    faceNormals: [
-      { n: new THREE.Vector3(1, 0, 0), label: '2' },  { n: new THREE.Vector3(-1, 0, 0), label: '5' },
-      { n: new THREE.Vector3(0, 1, 0), label: '1' },  { n: new THREE.Vector3(0, -1, 0), label: '6' },
-      { n: new THREE.Vector3(0, 0, 1), label: '3' },  { n: new THREE.Vector3(0, 0, -1), label: '4' },
-    ],
+    faceNormals,
+    flatMargin: computeFlatMargin(faceNormals.map(fn => fn.n)),
     getMaterials(matKey, makeFaceMaterial) {
       if (!k6Cache[matKey]) k6Cache[matKey] = [2, 5, 1, 6, 3, 4].map(val => makeFaceMaterial(val, 'K6', matKey, { k6Pips: val }));
       return k6Cache[matKey];
@@ -224,4 +239,56 @@ export function readDie(type, template, quaternion) {
     if (dp > best) { best = dp; label = fn.label; }
   }
   return { label, num: Number(label) };
+}
+
+export function inspectDieReading(type, template, quaternion, support = null) {
+  const up = new THREE.Vector3(0, 1, 0);
+  const candidates = type === 'K4'
+    ? template.verts.map((v, i) => ({
+      dot: v.clone().normalize().applyQuaternion(quaternion).dot(up),
+      label: String(template.k4VertexVals[i]),
+    }))
+    : template.faceNormals.map(fn => ({
+      dot: fn.n.clone().applyQuaternion(quaternion).dot(up),
+      label: fn.label,
+    }));
+
+  candidates.sort((a, b) => b.dot - a.dot);
+  const first = candidates[0];
+  const second = candidates[1] ?? { dot: -1, label: first.label };
+  const topDot = Math.min(1, Math.max(-1, first.dot));
+  const secondDot = Math.min(1, Math.max(-1, second.dot));
+  const margin = topDot - secondDot;
+  const flatMargin = template.flatMargin ?? 0.5;
+  const marginRatio = margin / flatMargin;
+  const tiltDeg = Math.acos(topDot) * 180 / Math.PI;
+  const supportStable = support ? Boolean(support.stable) : true;
+
+  let ambiguous = false;
+  let reason = null;
+  if (marginRatio < 0.35) {
+    ambiguous = true;
+    reason = 'margin';
+  } else if (tiltDeg > 22) {
+    ambiguous = true;
+    reason = 'tilt';
+  } else if (support && !support.stable && (tiltDeg > 12 || support.overOpening || support.elevated)) {
+    ambiguous = true;
+    reason = 'support';
+  }
+
+  return {
+    label: first.label,
+    num: Number(first.label),
+    secondLabel: second.label,
+    topDot,
+    secondDot,
+    margin,
+    flatMargin,
+    marginRatio,
+    tiltDeg,
+    supportStable,
+    ambiguous,
+    reason,
+  };
 }

@@ -235,8 +235,10 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
   );
   scene.add(sparkPoints);
   let sparkIdx = 0;
+  let reducedMotion = false;
 
   function emitSparks(pos, count = 14) {
+    if (reducedMotion) return;
     for (let i = 0; i < count; i++) {
       const k = sparkIdx % MAX_SPARKS;
       sparkIdx++;
@@ -286,9 +288,12 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     flameInst.count = instCount;
     flameInst.instanceMatrix.needsUpdate = true;
 
-    clusterLightL.intensity = leftCluster ? Math.min(20, leftCluster.weight * 2.4 + Math.sin(t * 22) * 2) : 0;
+    const flickerL = reducedMotion ? 0 : Math.sin(t * 22) * 2;
+    const flickerR = reducedMotion ? 0 : Math.cos(t * 25) * 2;
+    const maxIntensity = reducedMotion ? 10 : 20;
+    clusterLightL.intensity = leftCluster ? Math.min(maxIntensity, leftCluster.weight * 2.4 + flickerL) : 0;
     if (leftCluster) clusterLightL.position.set(leftCluster.x, 1.8, leftCluster.z);
-    clusterLightR.intensity = rightCluster ? Math.min(20, rightCluster.weight * 2.4 + Math.cos(t * 25) * 2) : 0;
+    clusterLightR.intensity = rightCluster ? Math.min(maxIntensity, rightCluster.weight * 2.4 + flickerR) : 0;
     if (rightCluster) clusterLightR.position.set(rightCluster.x, 1.8, rightCluster.z);
     updateChimneys(ice);
   }
@@ -418,5 +423,9 @@ export function createEffectsManager(scene, fireGrid, { clusterLightL, clusterLi
     updateFlames,
     updateParticles,
     resetFireEffects,
+    setReducedMotion(enabled) {
+      reducedMotion = Boolean(enabled);
+      if (reducedMotion) sparkLife.fill(0);
+    },
   };
 }
