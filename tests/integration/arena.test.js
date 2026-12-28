@@ -4,6 +4,7 @@ import { createArena, initArenaPhysics, MAT_KEYS, TABLE_D, TABLE_W, windGust } f
 import { createAllTemplates, readDie } from '../../src/dice.js';
 import { FireGrid } from '../../src/fire-grid.js';
 import { summarizeRoll } from '../../src/roll-result.js';
+import { SandGrid } from '../../src/sand-grid.js';
 
 await initArenaPhysics();
 
@@ -252,3 +253,44 @@ test('an ice opening wakes a sleeping die, drops it once and restores support on
   assert.equal(arena.isLost(onSolidSlab), false);
   assert.deepEqual(losses, [overOpening]);
 });
+
+for (const skin of ['oak', 'ice']) {
+  test(`full 12-die pool settles cleanly with a real SandGrid under combined weather on ${skin}`, () => {
+    for (const seed of [2, 6, 10]) {
+      const random = seededRandom(seed);
+      const grid = new FireGrid(64, TABLE_W, TABLE_D, random);
+      const sandGrid = new SandGrid(grid);
+      const arena = createArena(grid, { sandGrid });
+      arenas.push(arena);
+      const templates = createAllTemplates();
+      const dice = pools.full.map((type, index) => {
+        const template = templates[type];
+        return { type, template, body: arena.addDie(template.hull, MAT_KEYS[index % MAT_KEYS.length]) };
+      });
+      grid.reset(skin);
+      grid.igniteWorld(0, -1.5, 2.5, 1);
+      arena.setEnvironment(skin, { wind: true, rain: true, sand: true });
+      arena.beginRoll();
+      arena.launchDice(0, 0, random);
+
+      let settled = false;
+      for (let frame = 0; frame < 20 * 60 && !settled; frame++) {
+        settled = arena.advance(STEP);
+        if (!settled && (frame + 1) % 3 === 0) {
+          grid.step(0.05, skin, windGust(arena.time), true, true, sandGrid);
+          sandGrid.step(0.05, true);
+          arena.checkSupport();
+        }
+      }
+      assert.equal(settled, true, `roll did not settle on ${skin} with real SandGrid (seed ${seed})`);
+      assert.equal(arena.rolling, false);
+      const surviving = dice.filter(({ body }) => !arena.isLost(body));
+      for (const { type, template, body } of surviving) {
+        assert.ok(body.isSleeping());
+        const value = readDie(type, template, body.rotation());
+        assert.ok(value.num >= (type === 'K10' ? 0 : 1) && value.num <= Number(type.slice(1)) - (type === 'K10' ? 1 : 0));
+      }
+      assert.ok(sandGrid.volumeFraction > 0 && sandGrid.volumeFraction <= 1 + 1e-6);
+    }
+  });
+}

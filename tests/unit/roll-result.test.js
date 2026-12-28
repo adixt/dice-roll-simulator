@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatModifier, recordRoll, summarizeRoll } from '../../src/roll-result.js';
+import { formatModifier, formatPostRollStatus, recordRoll, summarizeRoll } from '../../src/roll-result.js';
 
 const die = (type, num, label = String(num)) => ({ type, num, label });
 
@@ -82,4 +82,13 @@ test('lost dice appear in history and only surviving dice contribute to the roll
   assert.equal(allLost.display, '🕳️ PRZEPAŚĆ (1)');
   assert.equal(allLost.entry.total, '—');
   assert.deepEqual(allLost.criticalHits, []);
+});
+
+test('formatPostRollStatus annotates post-roll drops without altering closed roll data', () => {
+  const closed = { display: 'Suma: 12', outcome: '', entry: { total: 12 } };
+  assert.equal(formatPostRollStatus(closed, 0, 0), 'Suma: 12');
+  assert.equal(formatPostRollStatus(closed, 2, 2), 'Suma: 12 • po rzucie spadło: 2');
+  assert.equal(closed.entry.total, 12);
+  assert.equal(formatPostRollStatus(null, 1, 1), 'Stan stołu: 🕳️ PRZEPAŚĆ (1)');
+  assert.equal(formatPostRollStatus(null, 0, 0), 'Wynik: —');
 });

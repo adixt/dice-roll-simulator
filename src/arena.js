@@ -1,15 +1,16 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Euler, MathUtils, Quaternion, Vector3 } from 'three';
 import { DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from './config.js';
-import { buildIslandGeometry, buildSlabGeometry } from './slab-geometry.js';
+import { buildIslandGeometry, getSlabGeometryState } from './slab-geometry.js';
 
 export { DICE_MATERIALS_CFG, MAT_KEYS, TABLE_D, TABLE_SKINS_CFG, TABLE_W };
 
-const PHYSICS_STEP = 1 / 60;
+export const PHYSICS_STEP = 1 / 60;
 const REST_SPEED = 0.12;
 const SETTLE_ASSIST_AFTER = 5.5;
 const SLAB_REBUILD_INTERVAL = 0.14;
 const ABYSS_Y = -3.5;
+const SUPPORT_GAP_EPS = 0.005;
 const DICE_GROUP = 1;
 const floorGroups = Object.fromEntries(MAT_KEYS.map((key, index) => [key, 1 << (index + 1)]));
 const wallGroup = 1 << (MAT_KEYS.length + 1);
@@ -54,6 +55,7 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
   world.maxCcdSubsteps = 2;
 
   const slabBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  // matKey -> Map<chunkId, { version, collider }>
   const floorColliders = new Map();
   const floorHandles = new Set();
   const floorContacts = Object.fromEntries(MAT_KEYS.map(key => [key, computeFloorContactProps('oak', key)]));
@@ -81,6 +83,12 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
   let sandOn = false;
   let windOn = false;
   let currentSkin = 'oak';
+  let lastSandVersion = sandGrid?.version ?? -1;
+  let lastSandEnabled = Boolean(sandGrid?.enabled);
+  let lastSupportSurfaceVersion = fireGrid.surfaceVersion;
+  let lastGeometryMs = 0;
+  let lastColliderMs = 0;
+  let lastDirtyChunks = 0;
 
   function detachIsland(cells) {
     const geometry = buildIslandGeometry(fireGrid, cells);
@@ -109,50 +117,190 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     collider.setRestitutionCombineRule(restitution >= dieRestitution(key) ? Max : Min);
   }
 
-  function syncSlab(force = false) {
-    if (slabVersion === fireGrid.surfaceVersion || (!force && time - lastSlabBuild < SLAB_REBUILD_INTERVAL)) return;
-    const islands = fireGrid.takeDetachedIslands();
-    const { positions, indices } = buildSlabGeometry(fireGrid);
-    for (const collider of floorColliders.values()) world.removeCollider(collider, false);
-    floorColliders.clear();
-    floorHandles.clear();
+  function activeMaterials() {
+    const mats = new Set();
+    for (const die of dice.values()) mats.add(die.matKey);
+    return mats;
+  }
 
-    if (indices.length) {
+  function removeMaterialColliders(matKey) {
+    const map = floorColliders.get(matKey);
+    if (!map) return;
+    for (const { collider } of map.values()) {
+      floorHandles.delete(collider.handle);
+      world.removeCollider(collider, false);
+    }
+    floorColliders.delete(matKey);
+  }
+
+  function syncMaterialColliders(matKey, slabState) {
+    let map = floorColliders.get(matKey);
+    if (!map) {
+      map = new Map();
+      floorColliders.set(matKey, map);
+    }
+    const present = new Set();
+    for (const chunk of slabState.chunks) {
+      if (!chunk.indices.length) continue;
+      present.add(chunk.id);
+      const existing = map.get(chunk.id);
+      if (existing && existing.version === chunk.version) continue;
+      if (existing) {
+        floorHandles.delete(existing.collider.handle);
+        world.removeCollider(existing.collider, false);
+      }
       // Each material sees only its own copy of the slab, so weather can keep the
       // exact floor contact coefficients while dice still collide with each other.
-      for (const key of MAT_KEYS) {
-        const desc = RAPIER.ColliderDesc.trimesh(positions, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
-          .setCollisionGroups(groups(floorGroups[key], DICE_GROUP));
-        const collider = world.createCollider(desc, slabBody);
-        applyFloorContact(collider, key);
-        floorColliders.set(key, collider);
-        floorHandles.add(collider.handle);
-      }
+      const desc = RAPIER.ColliderDesc.trimesh(chunk.positions, chunk.indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
+        .setCollisionGroups(groups(floorGroups[matKey], DICE_GROUP));
+      const collider = world.createCollider(desc, slabBody);
+      applyFloorContact(collider, matKey);
+      map.set(chunk.id, { version: chunk.version, collider });
+      floorHandles.add(collider.handle);
     }
+    for (const [id, entry] of map) {
+      if (present.has(id)) continue;
+      floorHandles.delete(entry.collider.handle);
+      world.removeCollider(entry.collider, false);
+      map.delete(id);
+    }
+  }
+
+  function getFloorColliderStats() {
+    let colliderCount = 0;
+    for (const map of floorColliders.values()) colliderCount += map.size;
+    return {
+      materials: Array.from(floorColliders.keys()),
+      colliderCount,
+      lastGeometryMs,
+      lastColliderMs,
+      lastRebuildMs: lastGeometryMs + lastColliderMs,
+      lastDirtyChunks,
+    };
+  }
+
+  function syncDetachedIslands() {
+    if (!fireGrid.topologyDirty) return 0;
+    const islands = fireGrid.takeDetachedIslands();
+    if (!islands.length) return 0;
+    for (const cells of islands) detachIsland(cells);
+    sandGrid?.syncGround();
+    syncSlab(true);
+    return islands.length;
+  }
+
+  function syncSlab(force = false) {
+    if (slabVersion === fireGrid.surfaceVersion || (!force && time - lastSlabBuild < SLAB_REBUILD_INTERVAL)) return;
+    const geomStart = performance.now();
+    const slabState = getSlabGeometryState(fireGrid);
+    lastGeometryMs = performance.now() - geomStart;
+    lastDirtyChunks = slabState.buildStats.dirtyChunks;
+
+    const colliderStart = performance.now();
+    const active = activeMaterials();
+    for (const key of Array.from(floorColliders.keys())) {
+      if (!active.has(key)) removeMaterialColliders(key);
+    }
+    for (const key of active) {
+      syncMaterialColliders(key, slabState);
+    }
+    lastColliderMs = performance.now() - colliderStart;
+
     slabVersion = fireGrid.surfaceVersion;
     lastSlabBuild = time;
     settleTimer = 0;
     for (const [body, die] of dice) {
       if (!die.lost) body.wakeUp();
     }
-    for (const cells of islands) detachIsland(cells);
     sandGrid?.syncGround();
   }
 
+  function computeDieBottomY(die) {
+    const { body, hull } = die;
+    const { y } = body.translation();
+    const rotation = body.rotation();
+    let bottom = y;
+    for (let i = 0; i < hull.length; i += 3) {
+      vertex.set(hull[i], hull[i + 1], hull[i + 2]).applyQuaternion(rotation);
+      bottom = Math.min(bottom, y + vertex.y);
+    }
+    return bottom;
+  }
+
+  function sampleSupportAt(x, z) {
+    const base = fireGrid.surfaceHeight(x, z);
+    if (base === null) return null;
+    return base + (sandGrid?.enabled ? sandGrid.depthAt(x, z) : 0);
+  }
+
+  function dieSupportY(die) {
+    const { body, hull } = die;
+    const { x, z } = body.translation();
+    const rotation = body.rotation();
+    let support = sampleSupportAt(x, z);
+    for (let i = 0; i < hull.length; i += 3) {
+      vertex.set(hull[i], hull[i + 1], hull[i + 2]).applyQuaternion(rotation);
+      const s = sampleSupportAt(x + vertex.x, z + vertex.z);
+      if (s !== null && (support === null || s > support)) support = s;
+    }
+    return support;
+  }
+
+  function checkSupport(force = false) {
+    const sandVersion = sandGrid?.version ?? -1;
+    const sandEnabled = Boolean(sandGrid?.enabled);
+    const surfaceVersion = fireGrid.surfaceVersion;
+    if (!force && sandVersion === lastSandVersion && sandEnabled === lastSandEnabled
+      && surfaceVersion === lastSupportSurfaceVersion) {
+      return 0;
+    }
+    lastSandVersion = sandVersion;
+    lastSandEnabled = sandEnabled;
+    lastSupportSurfaceVersion = surfaceVersion;
+
+    let woken = 0;
+    for (const [body, die] of dice) {
+      if (die.lost) continue;
+      const supportY = dieSupportY(die);
+      if (body.isSleeping()) {
+        const bottom = computeDieBottomY(die);
+        const lostSupport = supportY === null;
+        const hasGap = supportY !== null && bottom - supportY > SUPPORT_GAP_EPS;
+        const supportDropped = die.lastSupportY != null && supportY !== null && supportY < die.lastSupportY - SUPPORT_GAP_EPS;
+        if (lostSupport || hasGap || supportDropped) {
+          body.wakeUp();
+          woken++;
+        }
+      }
+      die.lastSupportY = supportY;
+    }
+    return woken;
+  }
+
+  function wakeDice() {
+    for (const [body, die] of dice) {
+      if (!die.lost) body.wakeUp();
+    }
+  }
+
   function setEnvironment(skin, { rain = false, sand = false, wind = false } = {}) {
+    const envChanged = skin !== currentSkin || sand !== sandOn;
     currentSkin = skin;
     sandOn = sand;
     sandGrid?.setEnabled(sand);
     windOn = wind;
     for (const key of MAT_KEYS) {
       Object.assign(floorContacts[key], computeFloorContactProps(skin, key, { rain, sand }));
-      const collider = floorColliders.get(key);
-      if (collider) applyFloorContact(collider, key);
+      const map = floorColliders.get(key);
+      if (map) {
+        for (const { collider } of map.values()) applyFloorContact(collider, key);
+      }
     }
     for (const wall of walls) {
       wall.setFriction(TABLE_SKINS_CFG[skin].friction);
       wall.setRestitution(TABLE_SKINS_CFG[skin].restitution);
     }
+    if (envChanged) checkSupport(true);
   }
 
   function addDie(hull, matKey) {
@@ -171,9 +319,13 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     for (let i = 0; i < hull.length; i += 3) {
       radius = Math.max(radius, Math.hypot(hull[i], hull[i + 1], hull[i + 2]));
     }
-    const die = { body, collider, matKey, mass, hull, radius, lost: false };
+    const die = { body, collider, matKey, mass, hull, radius, lost: false, lastSupportY: null };
     dice.set(body, die);
     diceByCollider.set(collider.handle, die);
+    if (!floorColliders.has(matKey)) {
+      const slabState = getSlabGeometryState(fireGrid);
+      syncMaterialColliders(matKey, slabState);
+    }
     return body;
   }
 
@@ -183,6 +335,14 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     diceByCollider.delete(die.collider.handle);
     dice.delete(body);
     world.removeRigidBody(body);
+    let stillUsed = false;
+    for (const other of dice.values()) {
+      if (other.matKey === die.matKey) {
+        stillUsed = true;
+        break;
+      }
+    }
+    if (!stillUsed) removeMaterialColliders(die.matKey);
   }
 
   function beginRoll() {
@@ -256,7 +416,9 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
   }
 
   function step() {
+    syncDetachedIslands();
     syncSlab();
+    checkSupport();
     const rollAge = rollStartedAt === null ? -1 : time - rollStartedAt;
     const gust = windOn ? windGust(time) : 0;
     let punched = false;
@@ -284,7 +446,9 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
       }
     }
 
-    if (punched) syncSlab(true);
+    if (punched) {
+      if (!syncDetachedIslands()) syncSlab(true);
+    }
     world.step(events);
     time += PHYSICS_STEP;
     for (const body of fragments) {
@@ -334,7 +498,7 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     elapsed = Math.min(0.25, elapsed + dt);
     let settled = false;
     while (elapsed >= PHYSICS_STEP - 1e-9) {
-      elapsed -= PHYSICS_STEP;
+      elapsed = Math.max(0, elapsed - PHYSICS_STEP);
       if (step()) settled = true;
     }
     return settled;
@@ -348,7 +512,12 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     get rolling() { return rollStartedAt !== null; },
     floorContact(body) { return floorContacts[dice.get(body).matKey]; },
     isLost(body) { return dice.get(body).lost; },
+    dieBottomY(body) { return computeDieBottomY(dice.get(body)); },
+    getFloorColliderStats,
+    syncDetachedIslands,
     syncSlab,
+    checkSupport,
+    wakeDice,
     clearFragments,
     setEnvironment,
     addDie,
@@ -358,6 +527,7 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     launchDice,
     shakeDice,
     flickDie,
+    step,
     advance,
     dispose() {
       events.free();

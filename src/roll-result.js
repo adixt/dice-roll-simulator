@@ -47,3 +47,14 @@ export function recordRoll(history, entry) {
   history.unshift(entry);
   if (history.length > 10) history.pop();
 }
+
+export function formatPostRollStatus(closedRoll, postRollLost, totalLost) {
+  if (closedRoll && postRollLost > 0) {
+    return `${closedRoll.display} • po rzucie spadło: ${postRollLost}`;
+  }
+  if (!closedRoll && totalLost > 0) {
+    return `Stan stołu: 🕳️ PRZEPAŚĆ (${totalLost})`;
+  }
+  return closedRoll?.display ?? 'Wynik: —';
+}
+

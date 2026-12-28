@@ -5,6 +5,25 @@ export const SAND_ROWS = 28;
 export const SAND_DEPTH = 0.42;
 const MIN_DEPTH = 0.008;
 
+export function distanceToPolyline(x, z, points) {
+  if (!points.length) return Infinity;
+  if (points.length === 1) return Math.hypot(x - points[0].x, z - points[0].z);
+  let minDist = Infinity;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const abx = b.x - a.x;
+    const abz = b.z - a.z;
+    const lenSq = abx * abx + abz * abz;
+    const t = lenSq > 1e-12
+      ? Math.max(0, Math.min(1, ((x - a.x) * abx + (z - a.z) * abz) / lenSq))
+      : 0;
+    const dist = Math.hypot(x - (a.x + abx * t), z - (a.z + abz * t));
+    if (dist < minDist) minDist = dist;
+  }
+  return minDist;
+}
+
 export class SandGrid {
   constructor(fireGrid, columns = SAND_COLUMNS, rows = SAND_ROWS) {
     this.fireGrid = fireGrid;
@@ -55,12 +74,14 @@ export class SandGrid {
     this.height.set(this.initialDepth);
     this.wetness.fill(0);
     this.version++;
-    this.syncGround();
+    this.syncGround(true);
   }
 
   setEnabled(active) {
-    if (active && !this.enabled) this.reset();
+    if (this.enabled === active) return;
+    if (active) this.reset();
     this.enabled = active;
+    if (!active) this.version++;
   }
 
   get volumeFraction() {
@@ -72,8 +93,8 @@ export class SandGrid {
     return this.height[this.cellAt(x, z)] ?? 0;
   }
 
-  syncGround() {
-    if (this.floorVersion === this.fireGrid.surfaceVersion) return;
+  syncGround(force = false) {
+    if (!force && this.floorVersion === this.fireGrid.surfaceVersion) return;
     this.openCount.fill(0);
     for (let i = 0; i < this.fineToSand.length; i++) {
       if (!this.fireGrid.surface[i]) this.openCount[this.fineToSand[i]]++;
@@ -129,6 +150,15 @@ export class SandGrid {
     const share = displaced / targets.length;
     for (const i of targets) this.height[i] += share;
     this.version++;
+  }
+
+  exposeAlongPath(points, innerRadius, fraction, outerRadius) {
+    if (!this.enabled || !points.length) return;
+    this.expose(
+      (x, z) => distanceToPolyline(x, z, points) < innerRadius,
+      fraction,
+      (x, z) => distanceToPolyline(x, z, points) < outerRadius
+    );
   }
 
   reactToDie({ x, z, bottom, mass, velocity }, dt) {
