@@ -100,17 +100,23 @@ test('the torch chars wood, melts ice and works with combined weather', async ({
   await expect(page.locator('#historyList li')).toHaveCount(1);
 });
 
-test('the materials panel and roll controls stay usable on a narrow viewport', async ({ page }) => {
+test('the materials panel drawer and roll controls stay usable on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSimulator(page);
 
+  const centerTag = await page.evaluate(() => document.elementFromPoint(195, 422)?.tagName);
+  expect(centerTag).toBe('CANVAS');
+  await expect(page.locator('#sidePanel')).toHaveClass(/collapsed/);
+
   const toolbar = await page.locator('.hud-top').boundingBox();
-  const panel = await page.locator('.panel').boundingBox();
   const actions = await page.locator('.hud-bottom').boundingBox();
-  expect(toolbar.y + toolbar.height).toBeLessThan(panel.y);
-  expect(panel.y + panel.height).toBeLessThanOrEqual(actions.y);
   expect(actions.y + actions.height).toBeLessThanOrEqual(844);
   await expect(page.getByRole('button', { name: 'K100', exact: true })).toBeVisible();
+
+  await page.locator('#btnPanelToggle').click();
+  await expect(page.locator('#sidePanel')).not.toHaveClass(/collapsed/);
+  const panel = await page.locator('#sidePanel').boundingBox();
+  expect(panel.y).toBeGreaterThanOrEqual(toolbar.y + toolbar.height);
 });
 
 test('pool controls cap at 12, materials update telemetry, mute toggles and keyboard rolls work', async ({ page }) => {
@@ -143,6 +149,7 @@ test('pool controls cap at 12, materials update telemetry, mute toggles and keyb
   await muteBtn.click();
   await expect(muteBtn).toHaveText('🔊');
 
+  await page.locator('canvas').focus();
   await page.keyboard.press('Space');
   await expect(page.locator('#historyList li')).toHaveCount(5);
   await page.keyboard.press('KeyW');

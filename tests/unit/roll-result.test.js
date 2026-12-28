@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatModifier, formatPostRollStatus, recordRoll, summarizeRoll } from '../../src/roll-result.js';
+import { formatCockedStatus, formatModifier, formatPostRollStatus, recordRoll, summarizeRoll } from '../../src/roll-result.js';
 
 const die = (type, num, label = String(num)) => ({ type, num, label });
 
@@ -91,4 +91,12 @@ test('formatPostRollStatus annotates post-roll drops without altering closed rol
   assert.equal(closed.entry.total, 12);
   assert.equal(formatPostRollStatus(null, 1, 1), 'Stan stołu: 🕳️ PRZEPAŚĆ (1)');
   assert.equal(formatPostRollStatus(null, 0, 0), 'Wynik: —');
+});
+
+test('formatCockedStatus formats single and multiple ambiguous dice clearly', () => {
+  assert.equal(formatCockedStatus([{ type: 'K4' }]), 'Kość przechylona (K4) — ponów rzut');
+  assert.equal(
+    formatCockedStatus([{ type: 'K10' }, { type: 'K%' }]),
+    'Przechylone kości (2: K10, K%) — ponów rzut'
+  );
 });

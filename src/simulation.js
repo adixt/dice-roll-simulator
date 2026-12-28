@@ -19,10 +19,10 @@ import {
   totalDiceCount,
   updateDieHeatState,
 } from './dice-pool.js';
-import { DICE_TYPES, readDie } from './dice.js';
+import { DICE_TYPES, inspectDieReading, readDie } from './dice.js';
 import { FireGrid } from './fire-grid.js';
 import { createRng, deriveSeed, randomSeed } from './rng.js';
-import { formatPostRollStatus, recordRoll, summarizeRoll } from './roll-result.js';
+import { formatCockedStatus, formatPostRollStatus, recordRoll, summarizeRoll } from './roll-result.js';
 import { SandGrid } from './sand-grid.js';
 import { demoRingDistance } from './slab-topology.js';
 
@@ -137,6 +137,8 @@ export function createSimulation({
   let lostDice = 0;
   let postRollLost = 0;
   let closedRoll = null;
+  let pendingAmbiguous = null;
+  let replacingHistoryEntry = false;
   let tableStatusText = 'Wynik: —';
   let islands = 0;
   let punches = 0;
@@ -250,6 +252,8 @@ export function createSimulation({
       tableStatusText = 'Wynik: —';
       callbacks.onRollCancelled?.();
     }
+    pendingAmbiguous = null;
+    replacingHistoryEntry = false;
     const previous = activeDice;
     for (const die of previous) {
       dieByBody.delete(die.body);
@@ -300,6 +304,8 @@ export function createSimulation({
     islands = 0;
     punches = 0;
     fireCoverage = 0;
+    pendingAmbiguous = null;
+    replacingHistoryEntry = false;
     latestFireStats = { ...EMPTY_FIRE_STATS };
     fireGrid.reset(currentSkin);
     sandGrid.reset();
@@ -321,8 +327,8 @@ export function createSimulation({
     });
   }
 
-  function beginRollInternal(continueCurrentRoll = false) {
-    if (!continueCurrentRoll || !arena.rolling) rollModifier = modifier;
+  function beginRollInternal(continueCurrentRoll = false, preserveModifier = false) {
+    if (!preserveModifier && (!continueCurrentRoll || !arena.rolling)) rollModifier = modifier;
     arena.beginRoll();
     tableStatusText = 'Toczy się...';
     callbacks.onRollStarted?.({ continueCurrentRoll, tableStatusText });
@@ -330,6 +336,8 @@ export function createSimulation({
 
   function rollInternal(dirX = 0, dirZ = 0) {
     if (!activeDice.length) return false;
+    pendingAmbiguous = null;
+    replacingHistoryEntry = false;
     beginRollInternal(false);
     arena.launchDice(dirX, dirZ, rollRng);
     lostDice = 0;
@@ -344,8 +352,27 @@ export function createSimulation({
     return true;
   }
 
+  function rerollAmbiguousInternal() {
+    if (!pendingAmbiguous) return false;
+    const saved = pendingAmbiguous;
+    const targets = activeDice.filter(die => saved.dieIds.includes(die.id) && !arena.isLost(die.body));
+    pendingAmbiguous = null;
+    replacingHistoryEntry = true;
+    if (!targets.length) {
+      rollModifier = saved.rollModifier;
+      finalizeRoll();
+      return false;
+    }
+    rollModifier = saved.rollModifier;
+    beginRollInternal(true, true);
+    arena.launchSelectedDice(targets.map(die => die.body), 0, 0, rollRng);
+    return true;
+  }
+
   function shakeInternal() {
     if (activeDice.length === lostDice) return false;
+    pendingAmbiguous = null;
+    replacingHistoryEntry = false;
     beginRollInternal(true);
     arena.shakeDice(rollRng);
     callbacks.onShake?.();
@@ -357,6 +384,8 @@ export function createSimulation({
       ? activeDice.find(item => item.id === dieIdOrBody)
       : dieByBody.get(dieIdOrBody);
     if (!die || arena.isLost(die.body)) return false;
+    pendingAmbiguous = null;
+    replacingHistoryEntry = false;
     beginRollInternal(true);
     arena.flickDie(die.body, direction);
     callbacks.onFlick?.({ die, direction, hitPoint });
@@ -364,15 +393,41 @@ export function createSimulation({
   }
 
   function finalizeRoll() {
-    const results = activeDice.map(die => arena.isLost(die.body) ? { type: die.type, lost: true } : {
-      type: die.type,
-      position: die.body.translation(),
-      ...readDie(die.type, die.tpl, die.body.rotation()),
-    });
-    const summary = summarizeRoll(results, rollModifier);
-    for (const { position } of summary.criticalHits) {
-      fireGrid.igniteWorld(position.x, position.z, 2.2, 1, currentSkin === 'stone' ? 0.4 : 0, 0.9);
+    const results = [];
+    const ambiguous = [];
+    for (const die of activeDice) {
+      if (arena.isLost(die.body)) {
+        results.push({ type: die.type, lost: true });
+        continue;
+      }
+      const support = arena.inspectDieSupport(die.body);
+      const reading = inspectDieReading(die.type, die.tpl, die.body.rotation(), support);
+      const position = die.body.translation();
+      results.push({
+        type: die.type,
+        position,
+        label: reading.label,
+        num: reading.num,
+      });
+      if (reading.ambiguous) {
+        ambiguous.push({
+          id: die.id,
+          type: die.type,
+          position: { x: position.x, y: position.y, z: position.z },
+          reading,
+          support,
+        });
+      }
     }
+
+    const summary = summarizeRoll(results, rollModifier);
+    if (replacingHistoryEntry && history.length > 0) {
+      history[0] = summary.entry;
+    } else {
+      recordRoll(history, summary.entry);
+    }
+    replacingHistoryEntry = false;
+
     closedRoll = {
       display: summary.display,
       outcome: summary.outcome,
@@ -380,8 +435,26 @@ export function createSimulation({
       total: summary.entry.total,
     };
     postRollLost = 0;
+
+    if (ambiguous.length > 0) {
+      const statusText = formatCockedStatus(ambiguous, summary.display);
+      pendingAmbiguous = {
+        dieIds: ambiguous.map(item => item.id),
+        dice: ambiguous,
+        rollModifier,
+        statusText,
+      };
+      tableStatusText = statusText;
+      traceEvent({ type: 'cocked', dieIds: [...pendingAmbiguous.dieIds] });
+      callbacks.onRollAmbiguous?.({ ...pendingAmbiguous, history: [...history] });
+      return;
+    }
+
+    pendingAmbiguous = null;
+    for (const { position } of summary.criticalHits) {
+      fireGrid.igniteWorld(position.x, position.z, 2.2, 1, currentSkin === 'stone' ? 0.4 : 0, 0.9);
+    }
     tableStatusText = summary.display;
-    recordRoll(history, summary.entry);
     traceEvent({ type: 'settled', total: summary.entry.total, lostDice });
     callbacks.onRollSettled?.({ ...summary, history: [...history], tableStatusText });
   }
@@ -458,6 +531,9 @@ export function createSimulation({
     switch (event.type) {
       case 'roll':
         rollInternal(event.dirX ?? 0, event.dirZ ?? 0);
+        break;
+      case 'rerollAmbiguous':
+        rerollAmbiguousInternal();
         break;
       case 'shake':
         shakeInternal();
@@ -705,6 +781,7 @@ export function createSimulation({
     get latestFireStats() { return latestFireStats; },
     get lostDice() { return lostDice; },
     get postRollLost() { return postRollLost; },
+    get pendingAmbiguous() { return pendingAmbiguous; },
     get tableStatusText() { return tableStatusText; },
     get islands() { return islands; },
     get punches() { return punches; },
@@ -722,6 +799,11 @@ export function createSimulation({
       if (!activeDice.length) return false;
       recordEvent({ type: 'roll', dirX, dirZ });
       return rollInternal(dirX, dirZ);
+    },
+    rerollAmbiguous() {
+      if (!pendingAmbiguous) return false;
+      recordEvent({ type: 'rerollAmbiguous' });
+      return rerollAmbiguousInternal();
     },
     shake() {
       if (activeDice.length === lostDice) return false;
@@ -784,6 +866,7 @@ export function createSimulation({
     clearPool() {
       recordEvent({ type: 'clearPool' });
       pool = {};
+      pendingAmbiguous = null;
       rebuildDiceInternal();
       tableStatusText = 'Pusta pula';
       callbacks.onPoolCleared?.();
@@ -868,6 +951,12 @@ export function createSimulation({
       torchActive = false;
       lastTorchPoint = null;
     },
+    cancelTorchStroke() {
+      torchActive = false;
+      lastTorchPoint = null;
+      torchSamples = [];
+      strokeStartT = null;
+    },
 
     getRecording() {
       return {
@@ -896,6 +985,7 @@ export function createSimulation({
         material: currentMat,
         lostDice,
         postRollLost,
+        ambiguousDieIds: pendingAmbiguous?.dieIds ? [...pendingAmbiguous.dieIds] : [],
         islands,
         punches,
         holeCount,

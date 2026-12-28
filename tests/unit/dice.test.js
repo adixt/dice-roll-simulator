@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Quaternion, Vector3 } from 'three';
-import { createAllTemplates, DICE_TYPES, readDie } from '../../src/dice.js';
+import { createAllTemplates, DICE_TYPES, inspectDieReading, readDie } from '../../src/dice.js';
 
 const templates = createAllTemplates();
 const up = new Vector3(0, 1, 0);
@@ -83,4 +83,37 @@ test('getMaterials caches generated face materials per material key', () => {
     template.getMaterials('metal', factory);
     assert.equal(calls, afterFirst * 2);
   }
+});
+
+test('inspectDieReading distinguishes flat dice from tilted or unsupported cocked dice', () => {
+  for (const type of DICE_TYPES) {
+    const template = templates[type];
+    const refDir = type === 'K4'
+      ? template.verts[0].clone().normalize()
+      : template.faceNormals[0].n;
+    const flatRot = new Quaternion().setFromUnitVectors(refDir, up);
+    const flat = inspectDieReading(type, template, flatRot, { stable: true, overOpening: false, elevated: false });
+    assert.equal(flat.ambiguous, false, `flat ${type} should be unambiguous`);
+    assert.ok(flat.marginRatio > 0.99);
+    assert.ok(flat.tiltDeg < 0.01);
+  }
+
+  // K6 tilted 44 degrees between two faces is ambiguous by margin.
+  const k6Half = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (44 * Math.PI) / 180);
+  const k6Cocked = inspectDieReading('K6', templates.K6, k6Half, { stable: true, overOpening: false, elevated: false });
+  assert.equal(k6Cocked.ambiguous, true);
+  assert.equal(k6Cocked.reason, 'margin');
+
+  // K4 tilted between two vertices is ambiguous.
+  const k4Base = new Quaternion().setFromUnitVectors(templates.K4.verts[0].clone().normalize(), up);
+  const k4Tilt = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (40 * Math.PI) / 180).multiply(k4Base);
+  const k4Cocked = inspectDieReading('K4', templates.K4, k4Tilt, { stable: true, overOpening: false, elevated: false });
+  assert.equal(k4Cocked.ambiguous, true);
+
+  // K20 resting flat is unambiguous, while tilted 15 deg with unstable support is ambiguous.
+  const k20Flat = new Quaternion().setFromUnitVectors(templates.K20.faceNormals[0].n, up);
+  assert.equal(inspectDieReading('K20', templates.K20, k20Flat, { stable: true, overOpening: false, elevated: false }).ambiguous, false);
+  const k20Unstable = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), (15 * Math.PI) / 180).multiply(k20Flat);
+  const k20Reading = inspectDieReading('K20', templates.K20, k20Unstable, { stable: false, overOpening: false, elevated: true });
+  assert.equal(k20Reading.ambiguous, true);
 });

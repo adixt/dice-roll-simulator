@@ -3,11 +3,18 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-<title>Rzut Kością 3D — v9 Piasek 3D i rozpad blatu</title>
+<title>Rzut Kością 3D — v11 Sterowanie i odczyt rzutu</title>
 <link rel="stylesheet" href="./src/styles.css" />
 </head>
 <body>
 <div id="loading" role="status">Ładowanie silnika fizyki Rapier3D (WASM)…</div>
+<div id="rollAnnouncer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+<svg id="swipePreview" class="swipe-preview" aria-hidden="true" hidden>
+  <line id="swipeShaft" x1="0" y1="0" x2="0" y2="0" />
+  <polygon id="swipeHead" points="0,0 0,0 0,0" />
+  <circle id="swipeOrigin" cx="0" cy="0" r="6" />
+</svg>
+
 <div class="hud-top">
   <div class="elem-bar" role="group" aria-label="Ogień i żywioły">
     <button class="btn-pill active" id="btnTorch" aria-pressed="true">🔥 Pochodnia</button>
@@ -27,16 +34,23 @@
   </div>
   <div class="result-pill" id="result">Wynik: —</div>
   <button class="btn-mini" id="btnClear">Wyczyść</button>
+  <button class="btn-mini" id="btnResetCamera" aria-label="Przywróć kamerę" title="Przywróć kamerę">🎯 Kamera</button>
+  <button class="btn-mini" id="btnPanelToggle" aria-controls="sidePanel" aria-expanded="true">⚙️ Panel</button>
   <button class="btn-mini" id="btnHistToggle" aria-controls="historyBox" aria-expanded="false">📜 Historia</button>
-  <button class="btn-mini" id="btnMute">🔊</button>
-  <div class="history collapsed" id="historyBox" inert>
-    <h4>Historia (ostatnie 10)</h4>
-    <ul id="historyList"></ul>
-  </div>
+  <button class="btn-mini" id="btnMute" aria-label="Wycisz dźwięk">🔊</button>
+</div>
+
+<div class="history collapsed" id="historyBox" inert>
+  <h4>Historia (ostatnie 10)</h4>
+  <ul id="historyList"></ul>
 </div>
 
 <div class="lower-ui">
-  <div class="panel">
+  <div class="panel" id="sidePanel" aria-label="Ustawienia stołu i telemetria">
+    <div class="panel-header">
+      <h4>Ustawienia i telemetria</h4>
+      <button class="btn-mini panel-close" id="btnPanelClose" aria-label="Zamknij panel">✕</button>
+    </div>
     <div>
       <h4>Skórka Stołu</h4>
       <div class="grid-btns" id="skinBtns">
@@ -58,6 +72,10 @@
       </div>
     </div>
     <div>
+      <h4>Dostępność</h4>
+      <button class="btn-mini btn-full" id="btnReduceMotion" aria-pressed="false">🌙 Bez drgań i błysków</button>
+    </div>
+    <div>
       <h4>Ogień</h4>
       <div class="stat-line"><span>Płonący obszar</span><strong id="stBurn">0%</strong></div>
       <div class="stat-line"><span>Zwęglenie / Topn.</span><strong id="stChar">0%</strong></div>
@@ -77,7 +95,7 @@
   </div>
 
   <div class="hud-bottom">
-    <div class="actions">
+    <div class="actions presets-row">
       <button class="btn-mini" data-preset="k20">1×K20</button>
       <button class="btn-mini" data-preset="k12">1×K12</button>
       <button class="btn-mini" data-preset="2k6">2×K6</button>
@@ -88,9 +106,10 @@
     </div>
     <div class="actions">
       <button class="btn-roll" id="btnRoll">🎲 RZUĆ (Spacja)</button>
+      <button class="btn-reroll" id="btnRerollCocked" hidden>🔄 Ponów przechyloną</button>
       <button class="btn-shake" id="btnShake">📳 Wstrząśnij (W)</button>
     </div>
-    <div class="hint">Przytrzymaj Pochodnię, aby wypalić otwór • Wyłącz Pochodnię, aby rzucać gestem i pstrykać kości • PPM lub Alt + LPM obraca kamerę</div>
+    <div class="hint">Przytrzymaj Pochodnię, aby wypalić otwór • Wyłącz Pochodnię, aby rzucać gestem i pstrykać kości • PPM, Alt + LPM lub 2 palce obracają kamerę</div>
   </div>
 </div>
 

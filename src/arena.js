@@ -368,6 +368,70 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     }
   }
 
+  function inspectDieSupport(body) {
+    const die = dice.get(body);
+    if (!die || die.lost) {
+      return {
+        bottomY: null,
+        supportY: null,
+        groundedVertices: 0,
+        overOpening: true,
+        elevated: false,
+        nearRail: false,
+        stable: false,
+      };
+    }
+    const { hull, radius } = die;
+    const { x, y, z } = body.translation();
+    const rotation = body.rotation();
+    const bottomY = computeDieBottomY(die);
+    const supportY = sampleSupportAt(x, z);
+    let groundedVertices = 0;
+    for (let i = 0; i < hull.length; i += 3) {
+      vertex.set(hull[i], hull[i + 1], hull[i + 2]).applyQuaternion(rotation);
+      const localSupport = sampleSupportAt(x + vertex.x, z + vertex.z);
+      if (localSupport !== null && y + vertex.y <= localSupport + 0.08) {
+        groundedVertices++;
+      }
+    }
+    const overOpening = supportY === null;
+    const elevated = supportY !== null && bottomY - supportY > 0.12;
+    const nearRail = Math.abs(x) >= TABLE_W / 2 - radius - 0.15
+      || Math.abs(z) >= TABLE_D / 2 - radius - 0.15;
+    const stable = !overOpening && !elevated && groundedVertices >= 3;
+    return { bottomY, supportY, groundedVertices, overOpening, elevated, nearRail, stable };
+  }
+
+  function launchSelectedDice(bodies, dirX = 0, dirZ = 0, random = Math.random) {
+    const rotation = new Quaternion();
+    const euler = new Euler();
+    const maxX = TABLE_W / 2 - 1.8;
+    const maxZ = TABLE_D / 2 - 1.4;
+    let index = 0;
+    for (const body of bodies) {
+      const die = dice.get(body);
+      if (!die) continue;
+      if (die.lost) {
+        body.setEnabled(true);
+        die.lost = false;
+      }
+      const pos = body.translation();
+      const clampedX = Math.max(-maxX, Math.min(maxX, pos.x));
+      const clampedZ = Math.max(-maxZ, Math.min(maxZ, pos.z));
+      const inwardX = clampedX === 0 ? 0 : -Math.sign(clampedX);
+      const inwardZ = clampedZ === 0 ? 0 : -Math.sign(clampedZ);
+      body.setTranslation({ x: clampedX, y: 3.4 + index * 0.9, z: clampedZ }, true);
+      body.setRotation(rotation.setFromEuler(euler.set(random() * 6, random() * 6, random() * 6)), true);
+      body.setLinvel({
+        x: dirX || inwardX * (2 + random() * 3) + (random() - 0.5) * 6,
+        y: 2 + random() * 2.5,
+        z: dirZ || inwardZ * (2 + random() * 3) + (random() - 0.5) * 6,
+      }, true);
+      body.setAngvel({ x: (random() - 0.5) * 22, y: (random() - 0.5) * 22, z: (random() - 0.5) * 22 }, true);
+      index++;
+    }
+  }
+
   function shakeDice(random = Math.random) {
     for (const [body, { mass, lost }] of dice) {
       if (lost) continue;
@@ -513,6 +577,7 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     floorContact(body) { return floorContacts[dice.get(body).matKey]; },
     isLost(body) { return dice.get(body).lost; },
     dieBottomY(body) { return computeDieBottomY(dice.get(body)); },
+    inspectDieSupport,
     getFloorColliderStats,
     syncDetachedIslands,
     syncSlab,
@@ -525,6 +590,7 @@ export function createArena(fireGrid, { sandGrid, onImpact, onLost, onPunch, onD
     beginRoll,
     cancelRoll() { rollStartedAt = null; },
     launchDice,
+    launchSelectedDice,
     shakeDice,
     flickDie,
     step,

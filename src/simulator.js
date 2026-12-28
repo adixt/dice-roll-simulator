@@ -22,6 +22,7 @@ export async function createSimulator({ doc = document, win = window } = {}) {
   let hud = null;
   let torchMode = true;
   let thermalView = false;
+  let reducedMotion = false;
   let lastCrack = -Infinity;
   let shakeAmp = 0;
 
@@ -94,7 +95,7 @@ export async function createSimulator({ doc = document, win = window } = {}) {
           effects?.emitSparks(position, 10);
         }
         if (die.matKey === 'metal' && strength > 4.5) {
-          shakeAmp = Math.min(0.32, shakeAmp + strength * 0.018);
+          if (!reducedMotion) shakeAmp = Math.min(0.32, shakeAmp + strength * 0.018);
           effects?.emitSparks(position, 14);
         }
       },
@@ -107,7 +108,7 @@ export async function createSimulator({ doc = document, win = window } = {}) {
       },
       onPunch({ position }) {
         playCrack();
-        shakeAmp = Math.max(shakeAmp, 0.22);
+        if (!reducedMotion) shakeAmp = Math.max(shakeAmp, 0.22);
         effects?.emitSparks(position, 16);
       },
       onDetach({ body, geometry, skin }) {
@@ -120,9 +121,12 @@ export async function createSimulator({ doc = document, win = window } = {}) {
       },
       onPostRollDrop({ tableStatusText, outcome }) {
         hud?.renderResult(tableStatusText, outcome);
+        hud?.announceResult(tableStatusText);
       },
       onDiceRebuilt({ activeDice, removed, pool, material, lostDice, telemetry }) {
         syncDiceMeshes(activeDice, removed);
+        stage?.setCockedHighlights([]);
+        hud?.renderCockedRoll(null);
         hud?.renderPool(pool);
         hud?.renderMaterial(material);
         hud?.renderLostDice(lostDice);
@@ -139,6 +143,8 @@ export async function createSimulator({ doc = document, win = window } = {}) {
           }
         }
         stage?.syncSlab();
+        stage?.setCockedHighlights([]);
+        hud?.renderCockedRoll(null);
         effects?.resetFireEffects();
         hud?.renderRing(ringOn, ringAvailable);
         hud?.renderSurfaceStats(volumeFraction, islands, punches);
@@ -146,19 +152,35 @@ export async function createSimulator({ doc = document, win = window } = {}) {
         syncAmbientAudio();
       },
       onRollStarted({ tableStatusText }) {
+        stage?.setCockedHighlights([]);
+        hud?.renderCockedRoll(null);
         hud?.renderResult(tableStatusText);
       },
       onRollLaunched({ lostDice }) {
         hud?.renderLostDice(lostDice);
       },
       onRollCancelled() {
+        stage?.setCockedHighlights([]);
+        hud?.renderCockedRoll(null);
         hud?.renderResult('Wynik: —');
       },
+      onRollAmbiguous(pending) {
+        stage?.setCockedHighlights(pending.dice.map(item => item.position));
+        hud?.renderCockedRoll(pending);
+        hud?.renderResult(pending.statusText, 'cocked');
+        hud?.renderHistory(pending.history);
+        hud?.announceResult(pending.statusText);
+      },
       onRollSettled({ tableStatusText, outcome, history }) {
+        stage?.setCockedHighlights([]);
+        hud?.renderCockedRoll(null);
         hud?.renderResult(tableStatusText, outcome);
         hud?.renderHistory(history);
+        hud?.announceResult(tableStatusText);
       },
       onPoolCleared() {
+        stage?.setCockedHighlights([]);
+        hud?.renderCockedRoll(null);
         hud?.renderResult('Pusta pula');
       },
       onModifierChange(value) {
@@ -191,6 +213,8 @@ export async function createSimulator({ doc = document, win = window } = {}) {
   });
 
   stage = createSceneStage(sim.fireGrid, doc.body);
+  stage.renderer.domElement.tabIndex = 0;
+  stage.renderer.domElement.setAttribute('aria-label', 'Stół do rzutów kośćmi 3D');
   effects = createEffectsManager(stage.scene, sim.fireGrid, stage, sim.sandGrid);
   updateSandView = createSandView(stage.scene, sim.sandGrid);
 
@@ -234,6 +258,23 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     onResetFire() {
       sim.resetTable();
     },
+    onResetCamera() {
+      stage.resetCamera();
+    },
+    onLayoutChange(safeRect) {
+      stage.setSafeViewport(safeRect);
+    },
+    onToggleReducedMotion(enabled) {
+      reducedMotion = Boolean(enabled);
+      if (reducedMotion) shakeAmp = 0;
+      stage?.setReducedMotion(reducedMotion);
+      effects?.setReducedMotion(reducedMotion);
+    },
+    onRerollCocked() {
+      sound.ensureStarted();
+      syncAmbientAudio();
+      sim.rerollAmbiguous();
+    },
     onSelectSkin(skin) {
       return sim.setSkin(skin);
     },
@@ -248,7 +289,7 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     onShake() {
       sound.ensureStarted();
       syncAmbientAudio();
-      if (sim.shake()) shakeAmp = 0.35;
+      if (sim.shake() && !reducedMotion) shakeAmp = 0.35;
     },
     onClearPool() {
       sim.clearPool();
@@ -285,6 +326,12 @@ export async function createSimulator({ doc = document, win = window } = {}) {
     onTorchEnd(point, t) {
       sim.endTorchStroke(point, t);
     },
+    onTorchCancel() {
+      sim.cancelTorchStroke();
+    },
+    onSwipePreview(preview) {
+      hud.renderSwipePreview(preview);
+    },
     onFlickDie(die, direction, hitPoint) {
       sound.ensureStarted();
       syncAmbientAudio();
@@ -310,8 +357,12 @@ export async function createSimulator({ doc = document, win = window } = {}) {
   hud.renderMaterial(sim.material);
   hud.renderLostDice(sim.lostDice);
   renderVisualEnvironment();
+  stage.setSafeViewport(hud.getSafeRect());
   sim.ignite(0, 0, 1.3, 1);
   sim.roll();
+
+  const handle = { sim, stage, hud };
+  win.__diceSim = handle;
 
   function animate(now) {
     win.requestAnimationFrame(animate);
@@ -339,4 +390,5 @@ export async function createSimulator({ doc = document, win = window } = {}) {
   }
 
   win.requestAnimationFrame(animate);
+  return handle;
 }

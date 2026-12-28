@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ANCHOR_SIZE, SLAB_DEPTH, TABLE_ANCHORS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from '../config.js';
 import { getSlabGeometryState } from '../slab-geometry.js';
+import { computeCameraFraming } from './camera-framing.js';
 import { makeTableTexture } from './textures.js';
 
 export function isSoftwareWebGL(gl) {
@@ -125,9 +126,18 @@ export function createSceneStage(fireGrid, container = document.body) {
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.minDistance = 5;
-  controls.maxDistance = 33;
+  controls.maxDistance = 36;
   controls.mouseButtons = { LEFT: null, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
-  controls.touches.ONE = null;
+  controls.touches = { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE };
+  let userMovedCamera = false;
+  let lastSafeRect = null;
+  let viewportW = innerWidth;
+  let viewportH = innerHeight;
+  let thermalActive = false;
+  let reducedMotion = false;
+  controls.addEventListener('start', () => {
+    userMovedCamera = true;
+  });
   renderer.domElement.addEventListener('pointerdown', event => {
     controls.mouseButtons.LEFT = event.altKey ? THREE.MOUSE.ROTATE : null;
   }, { capture: true });
@@ -248,6 +258,84 @@ export function createSceneStage(fireGrid, container = document.body) {
     }
   }
 
+  const cockedRings = [];
+  const cockedRingGeom = new THREE.RingGeometry(0.68, 0.92, 32);
+  cockedRingGeom.rotateX(-Math.PI / 2);
+  const cockedRingMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.92,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  function setCockedHighlights(positions = []) {
+    while (cockedRings.length < positions.length) {
+      const ring = new THREE.Mesh(cockedRingGeom, cockedRingMat);
+      ring.renderOrder = 2;
+      scene.add(ring);
+      cockedRings.push(ring);
+    }
+    for (let i = 0; i < cockedRings.length; i++) {
+      const ring = cockedRings[i];
+      if (i < positions.length) {
+        const pos = positions[i];
+        ring.visible = true;
+        ring.position.set(pos.x, Math.max(0.06, pos.y - 0.18), pos.z);
+      } else {
+        ring.visible = false;
+      }
+    }
+  }
+
+  function applyFraming(forceCameraPos = false) {
+    const framing = computeCameraFraming({
+      width: viewportW,
+      height: viewportH,
+      safeRect: lastSafeRect,
+      fovDeg: camera.fov,
+    });
+    camera.aspect = viewportW / Math.max(1, viewportH);
+    camera.setViewOffset(viewportW, viewportH, framing.offsetX, framing.offsetY, viewportW, viewportH);
+    camera.updateProjectionMatrix();
+    controls.maxDistance = framing.maxDistance;
+    if (forceCameraPos || !userMovedCamera) {
+      camera.position.set(framing.position.x, framing.position.y, framing.position.z);
+      controls.target.set(0, 0, 0);
+      controls.update();
+    }
+    return framing;
+  }
+
+  function setSafeViewport(safeRect) {
+    lastSafeRect = safeRect;
+    return applyFraming(false);
+  }
+
+  function resetCamera() {
+    userMovedCamera = false;
+    return applyFraming(true);
+  }
+
+  function setCameraOrbitAngles(azimuthRad, polarRad = 0.48, distance = null) {
+    const currentDist = distance ?? Math.max(
+      controls.minDistance,
+      Math.min(controls.maxDistance, camera.position.distanceTo(controls.target))
+    );
+    const sinPolar = Math.sin(polarRad);
+    camera.position.set(
+      controls.target.x + currentDist * sinPolar * Math.sin(azimuthRad),
+      controls.target.y + currentDist * Math.cos(polarRad),
+      controls.target.z + currentDist * sinPolar * Math.cos(azimuthRad)
+    );
+    userMovedCamera = true;
+    controls.update();
+  }
+
+  function syncBloom() {
+    if (bloom) bloom.enabled = !thermalActive && !reducedMotion;
+  }
+
   function renderFrame() {
     if (composer) composer.render();
     else renderer.render(scene, camera);
@@ -256,12 +344,21 @@ export function createSceneStage(fireGrid, container = document.body) {
   return {
     scene,
     camera,
+    controls,
     renderer,
     tableTop,
     clusterLightL,
     clusterLightR,
     chimneyLight,
     syncSlab,
+    setSafeViewport,
+    resetCamera,
+    setCameraOrbitAngles,
+    setCockedHighlights,
+    setReducedMotion(enabled) {
+      reducedMotion = Boolean(enabled);
+      syncBloom();
+    },
     addIsland(body, data, skin) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
@@ -276,8 +373,9 @@ export function createSceneStage(fireGrid, container = document.body) {
       scene.add(mesh);
     },
     setThermalView(active) {
-      tableUniforms.uFlir.value = Number(active);
-      if (bloom) bloom.enabled = !active;
+      thermalActive = Boolean(active);
+      tableUniforms.uFlir.value = Number(thermalActive);
+      syncBloom();
     },
     applySurface(skinKey, { rainOn = false } = {}) {
       const sc = TABLE_SKINS_CFG[skinKey];
@@ -292,26 +390,28 @@ export function createSceneStage(fireGrid, container = document.body) {
       tableUniforms.uTime.value = t;
     },
     resize(width, height) {
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
-      renderer.setSize(width, height);
-      composer?.setSize(width, height);
+      viewportW = Math.max(1, width);
+      viewportH = Math.max(1, height);
+      renderer.setSize(viewportW, viewportH);
+      composer?.setSize(viewportW, viewportH);
+      applyFraming(false);
     },
     render(shakeAmp) {
       syncIslands();
       controls.update();
-      if (shakeAmp <= 0.002) {
+      const effectiveShake = reducedMotion ? 0 : shakeAmp;
+      if (effectiveShake <= 0.002) {
         renderFrame();
         return 0;
       }
       unshakenPosition.copy(camera.position);
-      camera.position.x += (Math.random() - 0.5) * shakeAmp;
-      camera.position.y += (Math.random() - 0.5) * shakeAmp;
-      camera.position.z += (Math.random() - 0.5) * shakeAmp;
+      camera.position.x += (Math.random() - 0.5) * effectiveShake;
+      camera.position.y += (Math.random() - 0.5) * effectiveShake;
+      camera.position.z += (Math.random() - 0.5) * effectiveShake;
       renderFrame();
       camera.position.copy(unshakenPosition);
       camera.updateMatrixWorld();
-      return shakeAmp * 0.88;
+      return effectiveShake * 0.88;
     },
   };
 }
