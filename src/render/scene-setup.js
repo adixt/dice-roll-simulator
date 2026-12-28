@@ -6,7 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ANCHOR_SIZE, SLAB_DEPTH, TABLE_ANCHORS, TABLE_D, TABLE_SKINS_CFG, TABLE_W } from '../config.js';
-import { buildSlabGeometry } from '../slab-geometry.js';
+import { getSlabGeometryState } from '../slab-geometry.js';
 import { makeTableTexture } from './textures.js';
 
 export function isSoftwareWebGL(gl) {
@@ -187,7 +187,8 @@ export function createSceneStage(fireGrid, container = document.body) {
   let drawnSurface = -1;
   function syncSlab() {
     if (drawnSurface === fireGrid.surfaceVersion) return;
-    const { positions, indices } = buildSlabGeometry(fireGrid);
+    const slabState = getSlabGeometryState(fireGrid);
+    const { positions, indices } = slabState.getMerged();
     const geometry = new THREE.BufferGeometry();
     const uvs = new Float32Array(positions.length / 3 * 2);
     for (let i = 0, uv = 0; i < positions.length; i += 3) {

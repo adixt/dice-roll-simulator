@@ -5,7 +5,9 @@ export function attachPointerController(canvas, {
   tableTop,
   getActiveDice,
   isTorchMode,
-  onIgnite,
+  onTorchStart,
+  onTorchMove,
+  onTorchEnd,
   onFlickDie,
   onSwipeRoll,
 }) {
@@ -15,7 +17,6 @@ export function attachPointerController(canvas, {
   const tablePoint = new THREE.Vector3();
   let pointerDownPos = null;
   let firePointer = null;
-  let firePosition = null;
 
   function aimAtPointer(event) {
     const bounds = canvas.getBoundingClientRect();
@@ -26,12 +27,13 @@ export function attachPointerController(canvas, {
     raycaster.setFromCamera(pointerNdc, camera);
   }
 
-  function igniteAtPointer(event) {
-    if (camera.position.y <= 0) return;
+  function raycastTablePoint(event) {
+    if (camera.position.y <= 0) return null;
     aimAtPointer(event);
     const [hit] = raycaster.intersectObject(tableTop);
-    if (hit?.face.normal.y >= 0) onIgnite(hit.point);
-    else if (raycaster.ray.intersectPlane(tablePlane, tablePoint)) onIgnite(tablePoint);
+    if (hit?.face.normal.y >= 0) return { x: hit.point.x, z: hit.point.z };
+    if (raycaster.ray.intersectPlane(tablePlane, tablePoint)) return { x: tablePoint.x, z: tablePoint.z };
+    return null;
   }
 
   function onPointerDown(e) {
@@ -39,8 +41,8 @@ export function attachPointerController(canvas, {
     canvas.setPointerCapture(e.pointerId);
     if (isTorchMode() || e.shiftKey) {
       firePointer = e.pointerId;
-      firePosition = e;
-      igniteAtPointer(e);
+      const point = raycastTablePoint(e);
+      if (point) onTorchStart?.(point, e.timeStamp);
       return;
     }
     pointerDownPos = { x: e.clientX, y: e.clientY };
@@ -48,21 +50,24 @@ export function attachPointerController(canvas, {
 
   function onPointerMove(e) {
     if (firePointer === e.pointerId) {
-      firePosition = e;
-      igniteAtPointer(e);
+      const point = raycastTablePoint(e);
+      if (point) onTorchMove?.(point, e.timeStamp);
     }
   }
 
   function onLostPointerCapture() {
+    if (firePointer !== null) {
+      onTorchEnd?.(null, performance.now());
+    }
     firePointer = null;
-    firePosition = null;
     pointerDownPos = null;
   }
 
   function onPointerUp(e) {
     if (firePointer === e.pointerId) {
+      const point = raycastTablePoint(e);
       firePointer = null;
-      firePosition = null;
+      onTorchEnd?.(point, e.timeStamp);
     }
     if (!pointerDownPos || !e.isPrimary) return;
     const dx = e.clientX - pointerDownPos.x;
@@ -93,9 +98,7 @@ export function attachPointerController(canvas, {
   canvas.addEventListener('pointerup', onPointerUp);
 
   return {
-    updateTorch() {
-      if (firePosition) igniteAtPointer(firePosition);
-    },
+    updateTorch() {},
     dispose() {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
